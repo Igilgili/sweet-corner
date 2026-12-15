@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ============================================================
@@ -9,7 +10,7 @@ const String kStoreName = 'ركن الحلويات';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
-const String kWhatsAppNumber = '213XXXXXXXXX';
+const String kWhatsAppNumber = '213666919458';
 
 const Color kPrimary = Color(0xFFC2185B);
 const Color kPrimarySoft = Color(0xFFFCE4EC);
@@ -199,6 +200,40 @@ class CartLine {
 
 class Cart extends ChangeNotifier {
   final Map<int, int> _items = {};
+  static const String _key = 'cart_v1';
+
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in prefs.getStringList(_key) ?? const <String>[]) {
+        final parts = entry.split(':');
+        if (parts.length != 2) continue;
+        final id = int.tryParse(parts[0]);
+        final qty = int.tryParse(parts[1]);
+        if (id == null || qty == null || qty <= 0) continue;
+        if (products.any((p) => p.id == id)) _items[id] = qty;
+      }
+      super.notifyListeners();
+    } catch (e) {
+      debugPrint('cart load failed: $e');
+    }
+  }
+
+  Future<void> _save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+          _key, _items.entries.map((e) => '${e.key}:${e.value}').toList());
+    } catch (e) {
+      debugPrint('cart save failed: $e');
+    }
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _save();
+  }
 
   bool get isEmpty => _items.isEmpty;
 
@@ -300,7 +335,11 @@ String buildOrderMessage({
 // ============================================================
 //  التطبيق
 // ============================================================
-void main() => runApp(const SweetCornerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await cart.load();
+  runApp(const SweetCornerApp());
+}
 
 class SweetCornerApp extends StatelessWidget {
   const SweetCornerApp({super.key});
@@ -564,7 +603,7 @@ class HomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Sweet Corner',
+                      kStoreName,
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 6),
