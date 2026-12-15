@@ -25,6 +25,11 @@ jobs:
         with:
           channel: stable
 
+      - name: Recreate Android files
+        run: |
+          rm -rf android
+          flutter create --platforms=android --project-name sweet_corner .
+
       - name: Install dependencies
         run: flutter pub get
 
