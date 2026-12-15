@@ -12,10 +12,10 @@ jobs:
 
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -29,15 +29,25 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --project-name sweet_corner .
+          rm -rf test
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="ركن الحلويات"/' $M
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' $M
 
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Create app icon
+        run: dart run flutter_launcher_icons
+
+      - name: Analyze code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - name: Build APK
-        run: flutter build apk --debug
+        run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: sweet-corner-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
