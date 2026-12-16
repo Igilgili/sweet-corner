@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'admin.dart';
+
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
@@ -54,7 +56,8 @@ class Product {
   final String unit;
   final String emoji;
   final Color color;
-  final String? image; // مسار صورة داخل assets (اختياري)
+  final String? image; // الصورة الرئيسية (رابط أو مسار assets)
+  final List<String> images; // كل الصور (حتى 5)
 
   const Product({
     required this.id,
@@ -66,6 +69,7 @@ class Product {
     required this.emoji,
     required this.color,
     this.image,
+    this.images = const [],
   });
 
   factory Product.fromMap(Map<String, dynamic> m) {
@@ -80,6 +84,7 @@ class Product {
       emoji: (m['emoji'] ?? '🍰') as String,
       color: _hexToColor(m['color'] as String?),
       image: images.isNotEmpty ? images.first : null,
+      images: images,
     );
   }
 }
@@ -346,13 +351,9 @@ Future<bool> saveOrder({
 //  دوال مساعدة
 // ============================================================
 String dzd(int value) {
-  final s = value.toString();
-  final b = StringBuffer();
-  for (var i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) b.write(' ');
-    b.write(s[i]);
-  }
-  return '$b د.ج';
+  // بدون فاصل آلاف: المسافة داخل الأرقام تقلب ترتيبها في الواجهات العربية (RTL)
+  // فيظهر 5600 مثلًا على شكل "600 5".
+  return '$value د.ج';
 }
 
 Future<bool> openWhatsApp(ScaffoldMessengerState messenger, String message) async {
@@ -479,7 +480,15 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[tabIndex.value])),
+      appBar: AppBar(
+        title: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const AdminGate()),
+          ),
+          child: Text(_titles[tabIndex.value]),
+        ),
+      ),
       body: IndexedStack(
         index: tabIndex.value,
         children: const [HomeScreen(), ProductsScreen(), CartScreen()],
@@ -973,7 +982,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         children: [
           SizedBox(
             height: 260,
-            child: ProductVisual(product: p, radius: 26, emojiSize: 110),
+            child: p.images.length > 1
+                ? ProductGallery(product: p)
+                : ProductVisual(product: p, radius: 26, emojiSize: 110),
           ),
           const SizedBox(height: 16),
           Align(
@@ -1472,6 +1483,69 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ============================================================
+//  معرض صور المنتج (عند وجود أكثر من صورة)
+// ============================================================
+class ProductGallery extends StatefulWidget {
+  final Product product;
+  const ProductGallery({super.key, required this.product});
+
+  @override
+  State<ProductGallery> createState() => _ProductGalleryState();
+}
+
+class _ProductGalleryState extends State<ProductGallery> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final imgs = widget.product.images;
+    return Stack(
+      children: [
+        PageView.builder(
+          itemCount: imgs.length,
+          onPageChanged: (i) => setState(() => _page = i),
+          itemBuilder: (_, i) => ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: ColoredBox(
+              color: widget.product.color,
+              child: Image.network(
+                imgs[i],
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity,
+                errorBuilder: (_, __, ___) => Center(
+                  child: Text(widget.product.emoji, style: const TextStyle(fontSize: 110)),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 10,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < imgs.length; i++)
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: i == _page ? 18 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: i == _page ? kPrimary : Colors.white,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
