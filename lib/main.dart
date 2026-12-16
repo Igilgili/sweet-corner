@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ============================================================
@@ -11,6 +11,11 @@ const String kStoreName = 'ركن الحلويات';
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
 const String kWhatsAppNumber = '213666919458';
+
+/// الربط مع Supabase (من Project Settings > API)
+const String kSupabaseUrl = 'https://dorzgxpkwqerrekvjlow.supabase.co';
+/// ضع هنا المفتاح العام anon public فقط. لا تضع أبدًا مفتاح service_role.
+const String kSupabaseAnonKey = 'sb_publishable_MpbVJbW2SYmerVD645dV0A_yiCtfDro';
 
 const Color kPrimary = Color(0xFFC2185B);
 const Color kPrimarySoft = Color(0xFFFCE4EC);
@@ -62,9 +67,31 @@ class Product {
     required this.color,
     this.image,
   });
+
+  factory Product.fromMap(Map<String, dynamic> m) {
+    final images = (m['images'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    return Product(
+      id: (m['id'] as num).toInt(),
+      name: m['name'] as String,
+      category: m['category'] as String,
+      desc: (m['description'] ?? '') as String,
+      price: (m['price'] as num).toInt(),
+      unit: (m['unit'] ?? '') as String,
+      emoji: (m['emoji'] ?? '🍰') as String,
+      color: _hexToColor(m['color'] as String?),
+      image: images.isNotEmpty ? images.first : null,
+    );
+  }
 }
 
-const List<Product> products = [
+Color _hexToColor(String? hex) {
+  final h = (hex ?? '').replaceAll('#', '');
+  final v = int.tryParse(h.length == 6 ? 'FF$h' : h, radix: 16);
+  return Color(v ?? 0xFFFFE0B2);
+}
+
+/// بيانات تجريبية تُعرض فقط إن تعذّر الاتصال بقاعدة البيانات
+const List<Product> _demoProducts = [
   Product(
     id: 1,
     name: 'قلب اللوز',
@@ -188,6 +215,10 @@ const List<Product> products = [
   ),
 ];
 
+final ValueNotifier<List<Product>> productsNotifier =
+    ValueNotifier<List<Product>>(_demoProducts);
+List<Product> get products => productsNotifier.value;
+
 // ============================================================
 //  السلة
 // ============================================================
@@ -199,53 +230,20 @@ class CartLine {
 }
 
 class Cart extends ChangeNotifier {
+  final Map<int, Product> _products = {};
   final Map<int, int> _items = {};
-  static const String _key = 'cart_v1';
-
-  Future<void> load() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      for (final entry in prefs.getStringList(_key) ?? const <String>[]) {
-        final parts = entry.split(':');
-        if (parts.length != 2) continue;
-        final id = int.tryParse(parts[0]);
-        final qty = int.tryParse(parts[1]);
-        if (id == null || qty == null || qty <= 0) continue;
-        if (products.any((p) => p.id == id)) _items[id] = qty;
-      }
-      super.notifyListeners();
-    } catch (e) {
-      debugPrint('cart load failed: $e');
-    }
-  }
-
-  Future<void> _save() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(
-          _key, _items.entries.map((e) => '${e.key}:${e.value}').toList());
-    } catch (e) {
-      debugPrint('cart save failed: $e');
-    }
-  }
-
-  @override
-  void notifyListeners() {
-    super.notifyListeners();
-    _save();
-  }
 
   bool get isEmpty => _items.isEmpty;
 
   int get count => _items.values.fold<int>(0, (a, b) => a + b);
 
-  List<CartLine> get lines => _items.entries
-      .map((e) => CartLine(products.firstWhere((p) => p.id == e.key), e.value))
-      .toList();
+  List<CartLine> get lines =>
+      _items.entries.map((e) => CartLine(_products[e.key]!, e.value)).toList();
 
   int get total => lines.fold<int>(0, (sum, l) => sum + l.total);
 
   void add(Product p, [int qty = 1]) {
+    _products[p.id] = p;
     _items[p.id] = (_items[p.id] ?? 0) + qty;
     notifyListeners();
   }
@@ -254,6 +252,7 @@ class Cart extends ChangeNotifier {
     final q = (_items[p.id] ?? 0) - 1;
     if (q <= 0) {
       _items.remove(p.id);
+      _products.remove(p.id);
     } else {
       _items[p.id] = q;
     }
@@ -262,16 +261,86 @@ class Cart extends ChangeNotifier {
 
   void remove(Product p) {
     _items.remove(p.id);
+    _products.remove(p.id);
     notifyListeners();
   }
 
   void clear() {
     _items.clear();
+    _products.clear();
     notifyListeners();
   }
 }
 
 final Cart cart = Cart();
+
+// ============================================================
+//  قاعدة البيانات (Supabase)
+// ============================================================
+bool cloudReady = false;
+final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
+
+SupabaseClient get db => Supabase.instance.client;
+
+Future<void> initCloud() async {
+  try {
+    await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseAnonKey);
+    cloudReady = true;
+  } catch (_) {
+    cloudReady = false;
+  }
+}
+
+/// تحميل المنتجات وسعر التوصيل من قاعدة البيانات
+Future<void> refreshData() async {
+  if (!cloudReady) return;
+  try {
+    final rows = await db.from('products').select().eq('is_active', true).order('id');
+    productsNotifier.value = rows.map<Product>((m) => Product.fromMap(m)).toList();
+    final s = await db.from('settings').select().eq('key', 'delivery_fee').maybeSingle();
+    if (s != null) deliveryFee.value = int.tryParse('${s['value']}') ?? 0;
+  } catch (_) {
+    // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
+  }
+}
+
+/// حفظ الطلب في قاعدة البيانات. يعيد true عند النجاح.
+Future<bool> saveOrder({
+  required String code,
+  required String name,
+  required String phone,
+  required DeliveryMethod method,
+  required String address,
+  required String notes,
+  required int fee,
+}) async {
+  if (!cloudReady) return false;
+  try {
+    await db.from('orders').insert({
+      'code': code,
+      'customer_name': name,
+      'phone': phone,
+      'delivery_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
+      'address': address,
+      'notes': notes,
+      'items': cart.lines
+          .map((l) => {
+                'id': l.product.id,
+                'name': l.product.name,
+                'price': l.product.price,
+                'qty': l.qty,
+              })
+          .toList(),
+      'subtotal': cart.total,
+      'delivery_fee': fee,
+      'total': cart.total + fee,
+      'status': 'new',
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 // ============================================================
 //  دوال مساعدة
@@ -310,20 +379,25 @@ Future<bool> openWhatsApp(ScaffoldMessengerState messenger, String message) asyn
 enum DeliveryMethod { pickup, delivery }
 
 String buildOrderMessage({
+  required String code,
   required String name,
   required String phone,
   required DeliveryMethod method,
   required String address,
   required String notes,
+  required int fee,
 }) {
   final b = StringBuffer();
   b.writeln('السلام عليكم، طلب جديد من تطبيق $kStoreName 🍰');
+  b.writeln('رقم الطلب: $code');
   b.writeln();
   for (final l in cart.lines) {
     b.writeln('• ${l.product.name} × ${l.qty} = ${dzd(l.total)}');
   }
   b.writeln();
-  b.writeln('المجموع: ${dzd(cart.total)}');
+  b.writeln('المجموع الفرعي: ${dzd(cart.total)}');
+  if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
+  b.writeln('الإجمالي: ${dzd(cart.total + fee)}');
   b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
   b.writeln('الاسم: $name');
   b.writeln('الهاتف: $phone');
@@ -337,8 +411,9 @@ String buildOrderMessage({
 // ============================================================
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await cart.load();
+  await initCloud();
   runApp(const SweetCornerApp());
+  refreshData(); // تحميل البيانات من السحابة بعد ظهور التطبيق
 }
 
 class SweetCornerApp extends StatelessWidget {
@@ -480,20 +555,30 @@ class ProductVisual extends StatelessWidget {
     final fallback = Center(
       child: Text(product.emoji, style: TextStyle(fontSize: emojiSize)),
     );
+    final img = product.image;
+    Widget child;
+    if (img == null || img.isEmpty) {
+      child = fallback;
+    } else if (img.startsWith('http')) {
+      child = Image.network(
+        img,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    } else {
+      child = Image.asset(
+        img,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: ColoredBox(
-        color: product.color,
-        child: product.image == null
-            ? fallback
-            : Image.asset(
-                product.image!,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity,
-                errorBuilder: (_, __, ___) => fallback,
-              ),
-      ),
+      child: ColoredBox(color: product.color, child: child),
     );
   }
 }
@@ -582,7 +667,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return ValueListenableBuilder<List<Product>>(
+      valueListenable: productsNotifier,
+      builder: (context, _, __) => RefreshIndicator(
+        onRefresh: refreshData,
+        child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         // البانر
@@ -603,7 +692,7 @@ class HomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      kStoreName,
+                      'Sweet Corner',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 6),
@@ -733,7 +822,7 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ],
-    );
+    )));
   }
 }
 
@@ -810,9 +899,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         ),
         Expanded(
-          child: ValueListenableBuilder<String>(
-            valueListenable: categoryFilter,
-            builder: (context, selected, _) {
+          child: ListenableBuilder(
+            listenable: Listenable.merge([categoryFilter, productsNotifier]),
+            builder: (context, _) {
+              final selected = categoryFilter.value;
               final list = products.where((p) {
                 final okCategory = selected == 'الكل' || p.category == selected;
                 final okQuery = _query.isEmpty || p.name.contains(_query);
@@ -1183,6 +1273,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _address = TextEditingController();
   final _notes = TextEditingController();
   DeliveryMethod _method = DeliveryMethod.pickup;
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -1208,21 +1299,47 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!_formKey.currentState!.validate()) return;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final message = buildOrderMessage(
-      name: _name.text.trim(),
-      phone: _phone.text.trim(),
+    final name = _name.text.trim();
+    final phone = _phone.text.trim();
+    final address = _address.text.trim();
+    final notes = _notes.text.trim();
+    final fee = _method == DeliveryMethod.delivery ? deliveryFee.value : 0;
+    final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+
+    setState(() => _sending = true);
+    final saved = await saveOrder(
+      code: code,
+      name: name,
+      phone: phone,
       method: _method,
-      address: _address.text.trim(),
-      notes: _notes.text.trim(),
+      address: address,
+      notes: notes,
+      fee: fee,
+    );
+    final message = buildOrderMessage(
+      code: code,
+      name: name,
+      phone: phone,
+      method: _method,
+      address: address,
+      notes: notes,
+      fee: fee,
     );
     final ok = await openWhatsApp(messenger, message);
-    if (!ok) return;
+    if (!saved && !ok) {
+      if (mounted) setState(() => _sending = false);
+      return;
+    }
     cart.clear();
     nav.popUntil((route) => route.isFirst);
     tabIndex.value = 0;
     messenger.clearSnackBars();
     messenger.showSnackBar(
-      const SnackBar(content: Text('تم فتح واتساب، اضغط على إرسال لإتمام طلبك')),
+      SnackBar(
+        content: Text(saved
+            ? 'تم تسجيل طلبك رقم $code'
+            : 'تم فتح واتساب، اضغط على إرسال لإتمام طلبك'),
+      ),
     );
   }
 
@@ -1312,13 +1429,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ],
                       ),
                     ),
+                  if (_method == DeliveryMethod.delivery)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          const Expanded(child: Text('رسوم التوصيل')),
+                          Text(dzd(deliveryFee.value)),
+                        ],
+                      ),
+                    ),
                   const Divider(height: 20),
                   Row(
                     children: [
-                      const Text('المجموع', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
                       const Spacer(),
                       Text(
-                        dzd(cart.total),
+                        dzd(cart.total +
+                            (_method == DeliveryMethod.delivery ? deliveryFee.value : 0)),
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -1327,14 +1455,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ],
                   ),
-                  if (_method == DeliveryMethod.delivery)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'رسوم التوصيل (إن وُجدت) يحدّدها المحل عند تأكيد الطلب.',
-                        style: TextStyle(fontSize: 12, color: kMuted),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -1345,7 +1465,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 backgroundColor: kWhatsApp,
                 foregroundColor: Colors.white,
               ),
-              onPressed: _submit,
+              onPressed: _sending ? null : _submit,
               icon: const Icon(Icons.send),
               label: const Text('إرسال الطلب عبر واتساب'),
             ),
