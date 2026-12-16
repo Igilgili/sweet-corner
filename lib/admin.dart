@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 
@@ -275,6 +276,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'إضافة وتعديل وحذف وإخفاء المنتجات والصور',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminProductsScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.receipt_long_outlined,
+            title: 'الطلبات',
+            subtitle: 'متابعة الطلبات وتغيير حالتها',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminOrdersScreen()),
             ),
           ),
           _AdminTile(
@@ -813,6 +822,389 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+//  الطلبات
+// ============================================================
+const Map<String, String> _statusLabels = {
+  'new': 'جديد',
+  'preparing': 'قيد التحضير',
+  'ready': 'جاهز',
+  'delivered': 'تم التسليم',
+  'cancelled': 'ملغى',
+};
+
+const Map<String, Color> _statusColors = {
+  'new': Color(0xFFE65100),
+  'preparing': Color(0xFF1565C0),
+  'ready': Color(0xFF6A1B9A),
+  'delivered': Color(0xFF2E7D32),
+  'cancelled': Color(0xFF757575),
+};
+
+String _two(int n) => n.toString().padLeft(2, '0');
+
+String _fmtDate(String? iso) {
+  final d = DateTime.tryParse(iso ?? '')?.toLocal();
+  if (d == null) return '';
+  // علامات LRM تمنع انقلاب ترتيب الأرقام في الواجهة العربية
+  return '\u200E${d.year}/${_two(d.month)}/${_two(d.day)}\u200E  \u200E${_two(d.hour)}:${_two(d.minute)}\u200E';
+}
+
+String _intlPhone(String raw) {
+  var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('00')) d = d.substring(2);
+  if (d.startsWith('213')) return d;
+  if (d.startsWith('0')) return '213${d.substring(1)}';
+  if (d.length == 9) return '213$d';
+  return d;
+}
+
+Future<void> _launch(BuildContext context, Uri uri) async {
+  try {
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) _toast(context, 'تعذّر فتح التطبيق المطلوب');
+  } catch (_) {
+    if (context.mounted) _toast(context, 'تعذّر فتح التطبيق المطلوب');
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final String status;
+  const _StatusChip(this.status);
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _statusColors[status] ?? Colors.grey;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        _statusLabels[status] ?? status,
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+}
+
+class AdminOrdersScreen extends StatefulWidget {
+  const AdminOrdersScreen({super.key});
+
+  @override
+  State<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
+}
+
+class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+  String _filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db
+          .from('orders')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(300);
+      _rows = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحميل الطلبات');
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  int _count(String status) => _rows.where((r) => r['status'] == status).length;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _filter == 'all'
+        ? _rows
+        : _rows.where((r) => r['status'] == _filter).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('الطلبات')),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 52,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Text('الكل (${_rows.length})'),
+                    selected: _filter == 'all',
+                    onSelected: (_) => setState(() => _filter = 'all'),
+                  ),
+                ),
+                for (final e in _statusLabels.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text('${e.value} (${_count(e.key)})'),
+                      selected: _filter == e.key,
+                      onSelected: (_) => setState(() => _filter = e.key),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: list.isEmpty
+                        ? ListView(
+                            children: const [
+                              SizedBox(height: 120),
+                              Center(child: Text('لا توجد طلبات')),
+                            ],
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                            itemCount: list.length,
+                            itemBuilder: (_, i) {
+                              final r = list[i];
+                              final status = (r['status'] ?? 'new') as String;
+                              return Card(
+                                elevation: 0,
+                                color: Colors.white,
+                                surfaceTintColor: Colors.transparent,
+                                margin: const EdgeInsets.symmetric(vertical: 4),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: ListTile(
+                                  title: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${r['customer_name']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                      _StatusChip(status),
+                                    ],
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      '\u200E${r['code']}\u200E · ${dzd((r['total'] as num).toInt())}'
+                                      '\n${_fmtDate(r['created_at'] as String?)}',
+                                    ),
+                                  ),
+                                  isThreeLine: true,
+                                  onTap: () async {
+                                    await Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => OrderDetailScreen(row: r),
+                                      ),
+                                    );
+                                    _load();
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class OrderDetailScreen extends StatefulWidget {
+  final Map<String, dynamic> row;
+  const OrderDetailScreen({super.key, required this.row});
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen> {
+  late String _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _status = (widget.row['status'] ?? 'new') as String;
+  }
+
+  Future<void> _setStatus(String s) async {
+    if (s == _status || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await db.from('orders').update({'status': s}).eq('id', widget.row['id']);
+      if (mounted) setState(() => _status = s);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _card(List<Widget> children) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.row;
+    final phone = '${r['phone']}';
+    final isDelivery = r['delivery_method'] == 'delivery';
+    final items = ((r['items'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final address = '${r['address'] ?? ''}'.trim();
+    final notes = '${r['notes'] ?? ''}'.trim();
+
+    return Scaffold(
+      appBar: AppBar(title: Text('طلب \u200E${r['code']}\u200E')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _card([
+            const Text('حالة الطلب', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final e in _statusLabels.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: _status == e.key,
+                    onSelected: _busy ? null : (_) => _setStatus(e.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _fmtDate(r['created_at'] as String?),
+              style: const TextStyle(color: kMuted, fontSize: 12),
+            ),
+          ]),
+          _card([
+            const Text('الزبون', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text('${r['customer_name']}', style: const TextStyle(fontSize: 16)),
+            const SizedBox(height: 2),
+            Text('\u200E$phone\u200E', style: const TextStyle(color: kMuted)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _launch(context, Uri.parse('tel:$phone')),
+                    icon: const Icon(Icons.call),
+                    label: const Text('اتصال'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kWhatsApp,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _launch(
+                      context,
+                      Uri.parse('https://wa.me/${_intlPhone(phone)}'),
+                    ),
+                    icon: const Icon(Icons.chat),
+                    label: const Text('واتساب'),
+                  ),
+                ),
+              ],
+            ),
+          ]),
+          _card([
+            const Text('الاستلام', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(isDelivery ? 'توصيل' : 'استلام من المحل'),
+            if (isDelivery && address.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('العنوان: $address'),
+            ],
+            if (notes.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('ملاحظات: $notes'),
+            ],
+          ]),
+          _card([
+            const Text('المنتجات', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            for (final it in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('${it['name']} × ${it['qty']}')),
+                    Text(dzd(((it['price'] as num) * (it['qty'] as num)).toInt())),
+                  ],
+                ),
+              ),
+            const Divider(height: 20),
+            Row(
+              children: [
+                const Expanded(child: Text('المجموع الفرعي')),
+                Text(dzd((r['subtotal'] as num).toInt())),
+              ],
+            ),
+            if (isDelivery)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('رسوم التوصيل')),
+                    Text(dzd((r['delivery_fee'] as num).toInt())),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                Text(
+                  dzd((r['total'] as num).toInt()),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: kPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ]),
+        ],
       ),
     );
   }
