@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
+import 'reviews.dart';
 
 // ============================================================
 //  لوحة الإدارة: دخول صاحب المحل + إدارة المنتجات والصور + التوصيل
@@ -284,6 +285,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'متابعة الطلبات وتغيير حالتها',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminOrdersScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.reviews_outlined,
+            title: 'التقييمات والتعليقات',
+            subtitle: 'مراجعة آراء الزبائن وإخفاء أو حذف أي تعليق',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminReviewsScreen()),
             ),
           ),
           _AdminTile(
@@ -1932,6 +1941,171 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
                               ],
                             ),
                             onTap: () => _edit(r),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+    );
+  }
+}
+
+// ============================================================
+//  إدارة التقييمات والتعليقات
+// ============================================================
+class AdminReviewsScreen extends StatefulWidget {
+  const AdminReviewsScreen({super.key});
+
+  @override
+  State<AdminReviewsScreen> createState() => _AdminReviewsScreenState();
+}
+
+class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  Map<int, String> _names = {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db
+          .from('reviews')
+          .select('id,product_id,author_name,rating,comment,created_at,is_visible')
+          .order('created_at', ascending: false)
+          .limit(200);
+      final products = await db.from('products').select('id,name');
+      _rows = List<Map<String, dynamic>>.from(rows);
+      _names = {
+        for (final p in List<Map<String, dynamic>>.from(products))
+          (p['id'] as num).toInt(): '${p['name']}',
+      };
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر تحميل التقييمات. هل نفّذتَ ملف reviews.sql؟');
+      }
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('reviews').update({'is_visible': v}).eq('id', r['id']);
+      await _load();
+      loadRatings();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف التعليق'),
+        content: const Text('سيُحذف هذا التقييم نهائيًا. هل أنت متأكد؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await db.from('reviews').delete().eq('id', r['id']);
+      await _load();
+      loadRatings();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحذف');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('التقييمات والتعليقات')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(child: Text('لا توجد تقييمات بعد')),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final r = _rows[i];
+                        final visible = r['is_visible'] == true;
+                        final comment = '${r['comment'] ?? ''}';
+                        return Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: visible ? Colors.white : const Color(0xFFEEEEEE),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _names[(r['product_id'] as num).toInt()] ?? 'منتج محذوف',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: kPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    _fmtDate(r['created_at'] as String?),
+                                    style: const TextStyle(fontSize: 11, color: kMuted),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  StarsRow(rating: (r['rating'] as num).toDouble(), size: 16),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text('${r['author_name']}')),
+                                ],
+                              ),
+                              if (comment.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(comment, style: const TextStyle(height: 1.5)),
+                              ],
+                              Row(
+                                children: [
+                                  const Spacer(),
+                                  Text(visible ? 'ظاهر' : 'مخفي'),
+                                  Switch(value: visible, onChanged: (v) => _toggle(r, v)),
+                                  IconButton(
+                                    tooltip: 'حذف',
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    onPressed: () => _delete(r),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         );
                       },
