@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -369,6 +371,19 @@ Future<void> initCloud() async {
 final ValueNotifier<List<Map<String, dynamic>>> offersNotifier =
     ValueNotifier<List<Map<String, dynamic>>>([]);
 
+// ---------- بانرات الصفحة الرئيسية ----------
+final ValueNotifier<List<Map<String, dynamic>>> bannersNotifier =
+    ValueNotifier<List<Map<String, dynamic>>>([]);
+
+const Map<String, List<Color>> kBannerThemes = {
+  'pink': [Color(0xFFC2185B), Color(0xFFFF7043)],
+  'purple': [Color(0xFF6A1B9A), Color(0xFFEC407A)],
+  'green': [Color(0xFF2E7D32), Color(0xFF9CCC65)],
+  'blue': [Color(0xFF1565C0), Color(0xFF4DD0E1)],
+  'brown': [Color(0xFF4E342E), Color(0xFFD7A86E)],
+  'gold': [Color(0xFFE65100), Color(0xFFFFB300)],
+};
+
 class DiscountState extends ChangeNotifier {
   String code = '';
   int amount = 0;
@@ -507,6 +522,24 @@ Future<void> refreshData() async {
         List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
   } catch (_) {
     // لا عروض إن لم يكن جدول الخصومات جاهزًا بعد
+  }
+  try {
+    final rows = await db
+        .from('home_banners')
+        .select()
+        .eq('is_active', true)
+        .order('sort_order')
+        .order('id');
+    final now = DateTime.now();
+    bannersNotifier.value = List<Map<String, dynamic>>.from(rows).where((b) {
+      final st = DateTime.tryParse('${b['starts_at'] ?? ''}');
+      final en = DateTime.tryParse('${b['ends_at'] ?? ''}');
+      if (st != null && st.isAfter(now)) return false;
+      if (en != null && en.isBefore(now)) return false;
+      return true;
+    }).toList();
+  } catch (_) {
+    // بلا بانرات إن لم يكن الجدول جاهزًا: يظهر البانر الافتراضي
   }
   await loadRatings();
 }
@@ -920,56 +953,8 @@ class HomeScreen extends StatelessWidget {
         child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        // البانر
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            gradient: const LinearGradient(
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-              colors: [Color(0xFFC2185B), Color(0xFFFF7043)],
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Sweet Corner',
-                      style: TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'أشهى الحلويات\nلكل مناسباتك',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: kPrimary,
-                      ),
-                      onPressed: () {
-                        categoryFilter.value = 'الكل';
-                        tabIndex.value = 1;
-                      },
-                      child: const Text('تسوّق الآن'),
-                    ),
-                  ],
-                ),
-              ),
-              const Text('🍰', style: TextStyle(fontSize: 72)),
-            ],
-          ),
-        ),
+        // البانر (من لوحة الإدارة، أو الافتراضي)
+        const _HeroBanners(),
         const SizedBox(height: 22),
 
         // الأقسام
@@ -2087,6 +2072,221 @@ class _DiscountBoxState extends State<_DiscountBox> {
           ],
         );
       },
+    );
+  }
+}
+
+
+// ============================================================
+//  بانر الصفحة الرئيسية (قابل للتحكم من لوحة الإدارة)
+// ============================================================
+class _HeroBanners extends StatefulWidget {
+  const _HeroBanners();
+
+  @override
+  State<_HeroBanners> createState() => _HeroBannersState();
+}
+
+class _HeroBannersState extends State<_HeroBanners> {
+  final PageController _controller = PageController();
+  Timer? _timer;
+  int _page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final n = bannersNotifier.value.length;
+      if (n < 2 || !_controller.hasClients) return;
+      final cur = _page >= n ? 0 : _page;
+      _controller.animateToPage(
+        (cur + 1) % n,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: bannersNotifier,
+      builder: (context, list, _) {
+        if (list.isEmpty) return const HeroBannerCard();
+        final cur = _page >= list.length ? 0 : _page;
+        return Column(
+          children: [
+            SizedBox(
+              height: 212,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: list.length,
+                onPageChanged: (i) => setState(() => _page = i),
+                itemBuilder: (_, i) => HeroBannerCard(banner: list[i]),
+              ),
+            ),
+            if (list.length > 1) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < list.length; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: i == cur ? 18 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: i == cur ? kPrimary : Colors.black12,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// بطاقة البانر. بلا بيانات (banner == null) تظهر البطاقة الافتراضية للمتجر.
+class HeroBannerCard extends StatelessWidget {
+  final Map<String, dynamic>? banner;
+  final bool interactive;
+  const HeroBannerCard({super.key, this.banner, this.interactive = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final b = banner;
+    final colors = kBannerThemes[b?['theme']] ?? kBannerThemes['pink']!;
+    final title = b == null ? 'أشهى الحلويات\nلكل مناسباتك' : '${b['title'] ?? ''}';
+    final subtitle = b == null ? '' : '${b['subtitle'] ?? ''}'.trim();
+    final rawEmoji = b == null ? '🍰' : '${b['emoji'] ?? ''}'.trim();
+    final emoji = rawEmoji.isEmpty ? '🎉' : rawEmoji;
+    final buttonLabel = b == null ? 'تسوّق الآن' : '${b['button_label'] ?? ''}'.trim();
+    final category = b == null ? '' : '${b['category'] ?? ''}'.trim();
+    final code = b == null ? '' : '${b['code'] ?? ''}'.trim();
+
+    return Container(
+      padding: EdgeInsets.all(b == null ? 22 : 18),
+      margin: b == null ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: colors,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (b == null) ...[
+                  const Text(
+                    'Sweet Corner',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: b == null ? 24 : 22,
+                    fontWeight: FontWeight.bold,
+                    height: 1.3,
+                  ),
+                ),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+                  ),
+                ],
+                if (buttonLabel.isNotEmpty || code.isNotEmpty) ...[
+                  SizedBox(height: b == null ? 14 : 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (buttonLabel.isNotEmpty)
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: kPrimary,
+                          ),
+                          onPressed: !interactive
+                              ? () {}
+                              : () {
+                                  categoryFilter.value = category.isEmpty ? 'الكل' : category;
+                                  tabIndex.value = 1;
+                                },
+                          child: Text(buttonLabel),
+                        ),
+                      if (code.isNotEmpty)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: !interactive
+                              ? null
+                              : () {
+                                  Clipboard.setData(ClipboardData(text: code));
+                                  final m = ScaffoldMessenger.of(context);
+                                  m.clearSnackBars();
+                                  m.showSnackBar(SnackBar(content: Text('تم نسخ الكود $code')));
+                                },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: Colors.white70),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'الكود: \u200E$code\u200E',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.copy, size: 14, color: Colors.white70),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(emoji, style: TextStyle(fontSize: b == null ? 72 : 60)),
+        ],
+      ),
     );
   }
 }
