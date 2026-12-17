@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
+import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
 
@@ -648,7 +649,7 @@ Future<void> main() async {
   await initCloud();
   cart.addListener(() => discount.refresh());
   runApp(const SweetCornerApp());
-  refreshData(); // تحميل البيانات من السحابة بعد ظهور التطبيق
+  LiveSync.start(); // تحميل البيانات من السحابة وتحديثها تلقائيًا + حفظ السلة والمفضلة
 }
 
 class SweetCornerApp extends StatelessWidget {
@@ -858,6 +859,7 @@ class ProductCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     ProductVisual(product: product, radius: 14),
+                    FavHeart(product: product),
                     if (!product.inStock)
                       Container(
                         decoration: BoxDecoration(
@@ -1002,6 +1004,7 @@ class HomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 22),
 
+        const FavoritesSection(),
         const _OffersSection(),
 
         // منتجات مميزة
