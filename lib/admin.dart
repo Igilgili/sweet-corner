@@ -221,40 +221,6 @@ class AdminHome extends StatelessWidget {
   final VoidCallback onLogout;
   const AdminHome({super.key, required this.onLogout});
 
-  Future<void> _editFee(BuildContext context) async {
-    final controller = TextEditingController(text: '${deliveryFee.value}');
-    final value = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('سعر التوصيل (د.ج)'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: const InputDecoration(hintText: 'مثال: 300'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(int.tryParse(controller.text) ?? 0),
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-    if (value == null || !context.mounted) return;
-    try {
-      await db.from('settings').upsert({'key': 'delivery_fee', 'value': '$value'});
-      deliveryFee.value = value;
-      if (context.mounted) _toast(context, 'تم حفظ سعر التوصيل');
-    } catch (_) {
-      if (context.mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -313,9 +279,11 @@ class AdminHome extends StatelessWidget {
           ),
           _AdminTile(
             icon: Icons.delivery_dining_outlined,
-            title: 'سعر التوصيل',
-            subtitle: 'الحالي: ${dzd(deliveryFee.value)}',
-            onTap: () => _editFee(context),
+            title: 'التوصيل',
+            subtitle: 'رسوم حسب الولاية والبلدية · الافتراضي: ${dzd(deliveryFee.value)}',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminDeliveryScreen()),
+            ),
           ),
         ],
       ),
@@ -2117,6 +2085,465 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
                                 ],
                               ),
                             ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+    );
+  }
+}
+
+// ============================================================
+//  التوصيل: السعر الافتراضي + الولايات + البلديات
+// ============================================================
+
+/// يعيد '' لـ "الافتراضي"، أو أرقامًا للسعر، أو null عند الإلغاء.
+Future<String?> _askFee(
+  BuildContext context,
+  String title,
+  int? current, {
+  bool allowDefault = true,
+}) {
+  final controller = TextEditingController(text: current == null ? '' : '$current');
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: const InputDecoration(hintText: 'مثال: 300'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('إلغاء'),
+        ),
+        if (allowDefault)
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: const Text('الافتراضي'),
+          ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+          child: const Text('حفظ'),
+        ),
+      ],
+    ),
+  );
+}
+
+class AdminDeliveryScreen extends StatefulWidget {
+  const AdminDeliveryScreen({super.key});
+
+  @override
+  State<AdminDeliveryScreen> createState() => _AdminDeliveryScreenState();
+}
+
+class _AdminDeliveryScreenState extends State<AdminDeliveryScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  Map<int, int> _communeCounts = {};
+  bool _loading = true;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db.from('delivery_wilayas').select().order('code');
+      final cs = await db.from('delivery_communes').select('wilaya_code');
+      _rows = List<Map<String, dynamic>>.from(rows);
+      final counts = <int, int>{};
+      for (final c in List<Map<String, dynamic>>.from(cs)) {
+        final k = (c['wilaya_code'] as num).toInt();
+        counts[k] = (counts[k] ?? 0) + 1;
+      }
+      _communeCounts = counts;
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر تحميل الولايات. هل نفّذتَ ملف delivery_zones.sql؟');
+      }
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _editDefault() async {
+    final res = await _askFee(
+      context,
+      'السعر الافتراضي (د.ج)',
+      deliveryFee.value,
+      allowDefault: false,
+    );
+    if (res == null || !mounted) return;
+    final value = int.tryParse(res) ?? 0;
+    try {
+      await db.from('settings').upsert({'key': 'delivery_fee', 'value': '$value'});
+      deliveryFee.value = value;
+      if (mounted) {
+        setState(() {});
+        _toast(context, 'تم حفظ السعر الافتراضي');
+      }
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
+
+  Future<void> _editFee(Map<String, dynamic> r) async {
+    final res = await _askFee(
+      context,
+      'رسوم التوصيل: ${r['name']}',
+      (r['fee'] as num?)?.toInt(),
+    );
+    if (res == null || !mounted) return;
+    final fee = res.isEmpty ? null : int.tryParse(res);
+    try {
+      await db.from('delivery_wilayas').update({'fee': fee}).eq('code', r['code']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ');
+    }
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('delivery_wilayas').update({'is_active': v}).eq('code', r['code']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  Future<void> _openCommunes(Map<String, dynamic> r) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => AdminCommunesScreen(wilaya: r)),
+    );
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _query.isEmpty
+        ? _rows
+        : _rows.where((r) => '${r['name']}'.contains(_query)).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('رسوم التوصيل')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: Card(
+                    elevation: 0,
+                    color: kPrimarySoft,
+                    margin: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    child: ListTile(
+                      leading: const Icon(Icons.delivery_dining, color: kPrimary),
+                      title: const Text(
+                        'السعر الافتراضي',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text('يُطبَّق على الولايات التي ليس لها سعر خاص'),
+                      trailing: Text(
+                        dzd(deliveryFee.value),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: kPrimary,
+                        ),
+                      ),
+                      onTap: _editDefault,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: TextField(
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                    decoration: InputDecoration(
+                      hintText: 'ابحث عن ولاية...',
+                      prefixIcon: const Icon(Icons.search),
+                      isDense: true,
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: list.isEmpty
+                        ? ListView(
+                            children: const [
+                              SizedBox(height: 100),
+                              Center(child: Text('لا توجد ولايات')),
+                            ],
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                            itemCount: list.length,
+                            itemBuilder: (_, i) {
+                              final r = list[i];
+                              final code = (r['code'] as num).toInt();
+                              final fee = (r['fee'] as num?)?.toInt();
+                              final n = _communeCounts[code] ?? 0;
+                              final active = r['is_active'] == true;
+                              return Card(
+                                elevation: 0,
+                                color: active ? Colors.white : const Color(0xFFEEEEEE),
+                                surfaceTintColor: Colors.transparent,
+                                margin: const EdgeInsets.symmetric(vertical: 3),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: kPrimarySoft,
+                                    child: Text(
+                                      '\u200E${_two(code)}\u200E',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: kPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    '${r['name']}',
+                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                  subtitle: Text(
+                                    '${fee == null ? 'الافتراضي' : dzd(fee)}'
+                                    '${n > 0 ? ' · $n بلدية' : ''}'
+                                    '${active ? '' : ' · لا نوصّل إليها'}',
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'البلديات',
+                                        icon: const Icon(Icons.location_city_outlined),
+                                        onPressed: () => _openCommunes(r),
+                                      ),
+                                      Switch(value: active, onChanged: (v) => _toggle(r, v)),
+                                    ],
+                                  ),
+                                  onTap: () => _editFee(r),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class AdminCommunesScreen extends StatefulWidget {
+  final Map<String, dynamic> wilaya;
+  const AdminCommunesScreen({super.key, required this.wilaya});
+
+  @override
+  State<AdminCommunesScreen> createState() => _AdminCommunesScreenState();
+}
+
+class _AdminCommunesScreenState extends State<AdminCommunesScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+
+  int get _code => (widget.wilaya['code'] as num).toInt();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db
+          .from('delivery_communes')
+          .select()
+          .eq('wilaya_code', _code)
+          .order('name');
+      _rows = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحميل البلديات');
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('delivery_communes').update({'is_active': v}).eq('id', r['id']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  Future<void> _edit(Map<String, dynamic>? row) async {
+    final isNew = row == null;
+    final nameCtrl = TextEditingController(text: (row?['name'] ?? '') as String);
+    final feeCtrl = TextEditingController(text: row?['fee'] == null ? '' : '${row!['fee']}');
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isNew ? 'إضافة بلديات' : 'تعديل البلدية'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                minLines: isNew ? 3 : 1,
+                maxLines: isNew ? 8 : 1,
+                decoration: InputDecoration(
+                  labelText: isNew ? 'أسماء البلديات (كل بلدية في سطر)' : 'اسم البلدية',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: feeCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'رسوم التوصيل (د.ج)',
+                  helperText: 'اتركه فارغًا لاستعمال سعر الولاية',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (!isNew)
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('delete'),
+              child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return;
+    try {
+      if (action == 'delete') {
+        await db.from('delivery_communes').delete().eq('id', row!['id']);
+      } else {
+        final fee = int.tryParse(feeCtrl.text.trim());
+        final names = nameCtrl.text
+            .split('\n')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList();
+        if (names.isEmpty) {
+          _toast(context, 'أدخل اسم البلدية');
+          return;
+        }
+        if (isNew) {
+          await db.from('delivery_communes').insert(<Map<String, dynamic>>[
+            for (final n in names) {'wilaya_code': _code, 'name': n, 'fee': fee},
+          ]);
+        } else {
+          await db
+              .from('delivery_communes')
+              .update({'name': names.first, 'fee': fee}).eq('id', row['id']);
+        }
+      }
+      await _load();
+      refreshData();
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        _toast(context, e.code == '23505' ? 'إحدى البلديات مضافة مسبقًا' : 'تعذّر الحفظ');
+      }
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('بلديات ${widget.wilaya['name']}')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(null),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة بلديات'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.all(24),
+                      children: const [
+                        SizedBox(height: 90),
+                        Center(
+                          child: Text(
+                            'لا توجد بلديات مضافة.\nسيُطبَّق سعر الولاية على كل طلباتها.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: kMuted, height: 1.6),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final r = _rows[i];
+                        final fee = (r['fee'] as num?)?.toInt();
+                        final active = r['is_active'] == true;
+                        return Card(
+                          elevation: 0,
+                          color: active ? Colors.white : const Color(0xFFEEEEEE),
+                          surfaceTintColor: Colors.transparent,
+                          margin: const EdgeInsets.symmetric(vertical: 3),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: ListTile(
+                            title: Text(
+                              '${r['name']}',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              '${fee == null ? 'سعر الولاية' : dzd(fee)}'
+                              '${active ? '' : ' · مخفية'}',
+                            ),
+                            trailing: Switch(
+                              value: active,
+                              onChanged: (v) => _toggle(r, v),
+                            ),
+                            onTap: () => _edit(r),
                           ),
                         );
                       },
