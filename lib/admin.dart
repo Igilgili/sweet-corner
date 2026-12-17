@@ -287,6 +287,14 @@ class AdminHome extends StatelessWidget {
             ),
           ),
           _AdminTile(
+            icon: Icons.local_offer_outlined,
+            title: 'الخصومات',
+            subtitle: 'أكواد الخصم والعروض والتخفيضات',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminDiscountsScreen()),
+            ),
+          ),
+          _AdminTile(
             icon: Icons.delivery_dining_outlined,
             title: 'سعر التوصيل',
             subtitle: 'الحالي: ${dzd(deliveryFee.value)}',
@@ -1177,6 +1185,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 Text(dzd((r['subtotal'] as num).toInt())),
               ],
             ),
+            if (((r['discount_amount'] ?? 0) as num) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'الخصم (${r['discount_code']})',
+                        style: const TextStyle(color: Color(0xFF2E7D32)),
+                      ),
+                    ),
+                    Text(
+                      '-${dzd((r['discount_amount'] as num).toInt())}',
+                      style: const TextStyle(color: Color(0xFF2E7D32)),
+                    ),
+                  ],
+                ),
+              ),
             if (isDelivery)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -1205,6 +1231,472 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ]),
         ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+//  الخصومات
+// ============================================================
+String _dateOnly(DateTime d) =>
+    '\u200E${d.year}/${_two(d.month)}/${_two(d.day)}\u200E';
+
+class AdminDiscountsScreen extends StatefulWidget {
+  const AdminDiscountsScreen({super.key});
+
+  @override
+  State<AdminDiscountsScreen> createState() => _AdminDiscountsScreenState();
+}
+
+class _AdminDiscountsScreenState extends State<AdminDiscountsScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db.from('discounts').select().order('id', ascending: false);
+      _rows = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر تحميل الخصومات. هل نفّذتَ ملف discounts.sql؟');
+      }
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('discounts').update({'is_active': v}).eq('id', r['id']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic>? row) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => DiscountEditScreen(row: row)),
+    );
+    if (changed == true) {
+      await _load();
+      refreshData();
+    }
+  }
+
+  String _state(Map<String, dynamic> r) {
+    final now = DateTime.now();
+    final start = DateTime.tryParse('${r['starts_at'] ?? ''}');
+    final end = DateTime.tryParse('${r['ends_at'] ?? ''}');
+    if (start != null && start.isAfter(now)) return 'لم يبدأ';
+    if (end != null && end.isBefore(now)) return 'منتهٍ';
+    final max = r['max_uses'];
+    if (max is num && ((r['used_count'] ?? 0) as num) >= max) return 'استُنفد';
+    return 'جارٍ';
+  }
+
+  String _subtitle(Map<String, dynamic> r) {
+    final v = (r['value'] as num).toInt();
+    final off = r['type'] == 'percent' ? '$v%' : dzd(v);
+    final used = (r['used_count'] ?? 0) as num;
+    final max = r['max_uses'];
+    final products = (r['product_ids'] as List?) ?? const [];
+    final parts = <String>[
+      'خصم $off',
+      'استُعمل ${used.toInt()}${max is num ? ' من ${max.toInt()}' : ''}',
+      products.isEmpty ? 'كل المنتجات' : '${products.length} منتج',
+      _state(r),
+    ];
+    return parts.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('الخصومات')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _open(null),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة خصم'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(child: Text('لا توجد خصومات بعد')),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final r = _rows[i];
+                        return Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          surfaceTintColor: Colors.transparent,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              backgroundColor: kPrimarySoft,
+                              child: Icon(Icons.local_offer, color: kPrimary),
+                            ),
+                            title: Text(
+                              '\u200E${r['code']}\u200E',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(_subtitle(r)),
+                            trailing: Switch(
+                              value: r['is_active'] == true,
+                              onChanged: (v) => _toggle(r, v),
+                            ),
+                            onTap: () => _open(r),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+    );
+  }
+}
+
+class DiscountEditScreen extends StatefulWidget {
+  final Map<String, dynamic>? row;
+  const DiscountEditScreen({super.key, this.row});
+
+  @override
+  State<DiscountEditScreen> createState() => _DiscountEditScreenState();
+}
+
+class _DiscountEditScreenState extends State<DiscountEditScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _code;
+  late final TextEditingController _title;
+  late final TextEditingController _value;
+  late final TextEditingController _maxUses;
+  late String _type;
+  late bool _active;
+  late bool _showOnHome;
+  late List<int> _productIds;
+  DateTime? _start;
+  DateTime? _end;
+  bool _saving = false;
+
+  bool get _isEdit => widget.row != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.row;
+    _code = TextEditingController(text: (r?['code'] ?? '') as String);
+    _title = TextEditingController(text: (r?['title'] ?? '') as String);
+    _value = TextEditingController(text: r == null ? '' : '${r['value']}');
+    _maxUses = TextEditingController(text: r?['max_uses'] == null ? '' : '${r!['max_uses']}');
+    _type = (r?['type'] as String?) ?? 'percent';
+    _active = r == null ? true : r['is_active'] == true;
+    _showOnHome = r == null ? true : r['show_on_home'] == true;
+    _productIds = ((r?['product_ids'] as List?) ?? const [])
+        .map((e) => (e as num).toInt())
+        .toList();
+    _start = DateTime.tryParse('${r?['starts_at'] ?? ''}')?.toLocal();
+    _end = DateTime.tryParse('${r?['ends_at'] ?? ''}')?.toLocal();
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _title.dispose();
+    _value.dispose();
+    _maxUses.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate(bool isStart) async {
+    final initial = (isStart ? _start : _end) ?? DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2036),
+    );
+    if (d == null) return;
+    setState(() {
+      if (isStart) {
+        _start = d;
+      } else {
+        _end = d;
+      }
+    });
+  }
+
+  Future<void> _pickProducts() async {
+    List<Map<String, dynamic>> all;
+    try {
+      final rows = await db.from('products').select('id,name').order('id');
+      all = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحميل المنتجات');
+      return;
+    }
+    if (!mounted) return;
+    final selected = <int>{..._productIds};
+    final result = await showDialog<Set<int>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('المنتجات المشمولة'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final p in all)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text('${p['name']}'),
+                    value: selected.contains((p['id'] as num).toInt()),
+                    onChanged: (v) => setLocal(() {
+                      final id = (p['id'] as num).toInt();
+                      if (v == true) {
+                        selected.add(id);
+                      } else {
+                        selected.remove(id);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(<int>{}),
+              child: const Text('كل المنتجات'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(selected),
+              child: const Text('تم'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) {
+      setState(() => _productIds = result.toList()..sort());
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_start != null && _end != null && _end!.isBefore(_start!)) {
+      _toast(context, 'تاريخ النهاية قبل تاريخ البداية');
+      return;
+    }
+    setState(() => _saving = true);
+    final data = {
+      'code': _code.text.trim().toUpperCase(),
+      'title': _title.text.trim(),
+      'type': _type,
+      'value': int.parse(_value.text.trim()),
+      'starts_at': _start == null
+          ? null
+          : DateTime(_start!.year, _start!.month, _start!.day).toUtc().toIso8601String(),
+      'ends_at': _end == null
+          ? null
+          : DateTime(_end!.year, _end!.month, _end!.day, 23, 59, 59)
+              .toUtc()
+              .toIso8601String(),
+      'product_ids': _productIds,
+      'max_uses': int.tryParse(_maxUses.text.trim()),
+      'is_active': _active,
+      'show_on_home': _showOnHome,
+    };
+    try {
+      if (_isEdit) {
+        await db.from('discounts').update(data).eq('id', widget.row!['id']);
+      } else {
+        await db.from('discounts').insert(data);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on PostgrestException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _toast(context, e.code == '23505' ? 'هذا الكود مستعمل مسبقًا' : 'تعذّر الحفظ');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الخصم'),
+        content: const Text('سيُحذف هذا الكود نهائيًا. هل أنت متأكد؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await db.from('discounts').delete().eq('id', widget.row!['id']);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحذف');
+    }
+  }
+
+  Widget _dateTile(String label, DateTime? value, bool isStart) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.event),
+      title: Text(label),
+      subtitle: Text(value == null ? 'غير محدد' : _dateOnly(value)),
+      trailing: value == null
+          ? null
+          : IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() {
+                if (isStart) {
+                  _start = null;
+                } else {
+                  _end = null;
+                }
+              }),
+            ),
+      onTap: () => _pickDate(isStart),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEdit ? 'تعديل الخصم' : 'خصم جديد'),
+        actions: [
+          if (_isEdit)
+            IconButton(
+              tooltip: 'حذف',
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              onPressed: _delete,
+            ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _code,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+              ],
+              decoration: _decoration('كود الخصم (حروف إنجليزية وأرقام)', Icons.confirmation_number_outlined),
+              validator: (v) =>
+                  (v == null || v.trim().length < 3) ? 'أدخل كودًا من 3 أحرف على الأقل' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _title,
+              decoration: _decoration('عنوان العرض (يظهر في الواجهة)', Icons.title),
+            ),
+            const SizedBox(height: 16),
+            const Text('نوع الخصم', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'percent', label: Text('نسبة %')),
+                ButtonSegment(value: 'fixed', label: Text('مبلغ ثابت')),
+              ],
+              selected: {_type},
+              onSelectionChanged: (s) => setState(() => _type = s.first),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _value,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: _decoration(
+                _type == 'percent' ? 'نسبة الخصم (1 - 100)' : 'قيمة الخصم (د.ج)',
+                Icons.percent,
+              ),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                if (n == null || n <= 0) return 'أدخل قيمة صحيحة';
+                if (_type == 'percent' && n > 100) return 'النسبة لا تتجاوز 100';
+                return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            _dateTile('تاريخ البداية (اختياري)', _start, true),
+            _dateTile('تاريخ النهاية (اختياري)', _end, false),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cake_outlined),
+              title: const Text('المنتجات المشمولة'),
+              subtitle: Text(
+                _productIds.isEmpty ? 'كل المنتجات' : '${_productIds.length} منتج محدد',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _pickProducts,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _maxUses,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: _decoration('أقصى عدد مرات الاستعمال (اتركه فارغًا لبلا حد)', Icons.repeat),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('الكود مفعّل'),
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('عرضه في الصفحة الرئيسية للزبائن'),
+              value: _showOnHome,
+              onChanged: (v) => setState(() => _showOnHome = v),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+              onPressed: _saving ? null : _save,
+              icon: const Icon(Icons.save_outlined),
+              label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ'),
+            ),
+          ],
+        ),
       ),
     );
   }
