@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'invoice.dart';
 import 'main.dart';
 import 'reviews.dart';
 
@@ -275,6 +276,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'أكواد الخصم والعروض والتخفيضات',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminDiscountsScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.campaign_outlined,
+            title: 'البانرات والعروض الموسمية',
+            subtitle: 'ما يظهر أعلى الصفحة الرئيسية، مع جدولة البداية والنهاية',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminBannersScreen()),
             ),
           ),
           _AdminTile(
@@ -1049,6 +1058,7 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late String _status;
   bool _busy = false;
+  bool _invoiceBusy = false;
 
   @override
   void initState() {
@@ -1066,6 +1076,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       if (mounted) _toast(context, 'تعذّر تحديث الحالة');
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _invoice({required bool share}) async {
+    if (_invoiceBusy) return;
+    setState(() => _invoiceBusy = true);
+    try {
+      if (share) {
+        await shareInvoice(widget.row);
+      } else {
+        await printInvoice(widget.row);
+      }
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر إنشاء الفاتورة. تحقق من الاتصال (الخط يُحمَّل من الإنترنت).');
+      }
+    }
+    if (mounted) setState(() => _invoiceBusy = false);
   }
 
   Widget _card(List<Widget> children) => Container(
@@ -1227,6 +1254,29 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ],
             ),
           ]),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _invoiceBusy ? null : () => _invoice(share: false),
+                  icon: _invoiceBusy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.picture_as_pdf_outlined),
+                  label: const Text('فاتورة PDF'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: _invoiceBusy ? null : () => _invoice(share: true),
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('مشاركة'),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -2549,6 +2599,449 @@ class _AdminCommunesScreenState extends State<AdminCommunesScreen> {
                       },
                     ),
             ),
+    );
+  }
+}
+
+// ============================================================
+//  البانرات والعروض الموسمية (أعلى الصفحة الرئيسية)
+// ============================================================
+String _bannerStatus(Map<String, dynamic> b) {
+  if (b['is_active'] != true) return 'متوقف';
+  final now = DateTime.now();
+  final st = DateTime.tryParse('${b['starts_at'] ?? ''}')?.toLocal();
+  final en = DateTime.tryParse('${b['ends_at'] ?? ''}')?.toLocal();
+  if (st != null && st.isAfter(now)) return 'يبدأ ${_dateOnly(st)}';
+  if (en != null && en.isBefore(now)) return 'انتهى ${_dateOnly(en)}';
+  if (en != null) return 'ظاهر حتى ${_dateOnly(en)}';
+  return 'ظاهر الآن';
+}
+
+class AdminBannersScreen extends StatefulWidget {
+  const AdminBannersScreen({super.key});
+
+  @override
+  State<AdminBannersScreen> createState() => _AdminBannersScreenState();
+}
+
+class _AdminBannersScreenState extends State<AdminBannersScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db.from('home_banners').select().order('sort_order').order('id');
+      _rows = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر التحميل. هل نفّذتَ ملف home_banners.sql؟');
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _open([Map<String, dynamic>? row]) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => BannerEditScreen(row: row)),
+    );
+    if (changed == true) _load();
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('home_banners').update({'is_active': v}).eq('id', r['id']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('البانرات')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _open(),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة بانر'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.all(24),
+                      children: const [
+                        SizedBox(height: 90),
+                        Center(
+                          child: Text(
+                            'لا توجد بانرات.\nيظهر البانر الافتراضي للمتجر حتى تضيف بانرًا.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: kMuted, height: 1.6),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final r = _rows[i];
+                        final colors = kBannerThemes[r['theme']] ?? kBannerThemes['pink']!;
+                        final emoji = '${r['emoji'] ?? ''}'.trim();
+                        final status = _bannerStatus(r);
+                        return Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          surfaceTintColor: Colors.transparent,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: ListTile(
+                            leading: Container(
+                              width: 46,
+                              height: 46,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                gradient: LinearGradient(colors: colors),
+                              ),
+                              child: Text(
+                                emoji.isEmpty ? '🎉' : emoji,
+                                style: const TextStyle(fontSize: 22),
+                              ),
+                            ),
+                            title: Text(
+                              '${r['title']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(status),
+                            trailing: Switch(
+                              value: r['is_active'] == true,
+                              onChanged: (v) => _toggle(r, v),
+                            ),
+                            onTap: () => _open(r),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+    );
+  }
+}
+
+class BannerEditScreen extends StatefulWidget {
+  final Map<String, dynamic>? row;
+  const BannerEditScreen({super.key, this.row});
+
+  @override
+  State<BannerEditScreen> createState() => _BannerEditScreenState();
+}
+
+class _BannerEditScreenState extends State<BannerEditScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _title;
+  late final TextEditingController _subtitle;
+  late final TextEditingController _emoji;
+  late final TextEditingController _button;
+  late final TextEditingController _code;
+  late final TextEditingController _order;
+  late String _theme;
+  late String _category;
+  late bool _active;
+  DateTime? _start;
+  DateTime? _end;
+  bool _saving = false;
+
+  bool get _isEdit => widget.row != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.row;
+    _title = TextEditingController(text: (r?['title'] ?? '') as String);
+    _subtitle = TextEditingController(text: (r?['subtitle'] ?? '') as String);
+    _emoji = TextEditingController(text: (r?['emoji'] ?? '🎉') as String);
+    _button = TextEditingController(text: (r?['button_label'] ?? '') as String);
+    _code = TextEditingController(text: (r?['code'] ?? '') as String);
+    _order = TextEditingController(text: r == null ? '0' : '${r['sort_order'] ?? 0}');
+    _theme = (r?['theme'] as String?) ?? 'pink';
+    if (!kBannerThemes.containsKey(_theme)) _theme = 'pink';
+    _category = (r?['category'] as String?) ?? '';
+    _active = r == null ? true : r['is_active'] == true;
+    _start = DateTime.tryParse('${r?['starts_at'] ?? ''}')?.toLocal();
+    _end = DateTime.tryParse('${r?['ends_at'] ?? ''}')?.toLocal();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _subtitle.dispose();
+    _emoji.dispose();
+    _button.dispose();
+    _code.dispose();
+    _order.dispose();
+    super.dispose();
+  }
+
+  Map<String, dynamic> _fields() => {
+        'title': _title.text.trim(),
+        'subtitle': _subtitle.text.trim(),
+        'emoji': _emoji.text.trim().isEmpty ? '🎉' : _emoji.text.trim(),
+        'theme': _theme,
+        'button_label': _button.text.trim(),
+        'category': _category,
+        'code': _code.text.trim().toUpperCase(),
+      };
+
+  Future<void> _pickDate(bool isStart) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: (isStart ? _start : _end) ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2036),
+    );
+    if (d == null) return;
+    setState(() {
+      if (isStart) {
+        _start = d;
+      } else {
+        _end = d;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_start != null && _end != null && _end!.isBefore(_start!)) {
+      _toast(context, 'تاريخ النهاية قبل تاريخ البداية');
+      return;
+    }
+    setState(() => _saving = true);
+    final data = {
+      ..._fields(),
+      'starts_at': _start == null
+          ? null
+          : DateTime(_start!.year, _start!.month, _start!.day).toUtc().toIso8601String(),
+      'ends_at': _end == null
+          ? null
+          : DateTime(_end!.year, _end!.month, _end!.day, 23, 59, 59)
+              .toUtc()
+              .toIso8601String(),
+      'is_active': _active,
+      'sort_order': int.tryParse(_order.text.trim()) ?? 0,
+    };
+    try {
+      if (_isEdit) {
+        await db.from('home_banners').update(data).eq('id', widget.row!['id']);
+      } else {
+        await db.from('home_banners').insert(data);
+      }
+      refreshData();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _saving = false);
+        _toast(context, 'تعذّر الحفظ. تحقق من الاتصال والصلاحيات.');
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف البانر؟'),
+        content: const Text('لا يمكن التراجع. يمكنك إيقافه بدل حذفه.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await db.from('home_banners').delete().eq('id', widget.row!['id']);
+      refreshData();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحذف');
+    }
+  }
+
+  Widget _dateButton(String label, DateTime? value, bool isStart) {
+    return Expanded(
+      child: OutlinedButton.icon(
+        onPressed: () => _pickDate(isStart),
+        icon: const Icon(Icons.event, size: 18),
+        label: Text(value == null ? label : '$label: ${_dateOnly(value)}'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final names = categoriesNotifier.value.map((c) => c.name).toList();
+    if (_category.isNotEmpty && !names.contains(_category)) names.add(_category);
+
+    final preview = _fields();
+    if ((preview['title'] as String).isEmpty) preview['title'] = 'عنوان البانر';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEdit ? 'تعديل البانر' : 'بانر جديد'),
+        actions: [
+          if (_isEdit)
+            IconButton(
+              tooltip: 'حذف',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _delete,
+            ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SizedBox(
+              height: 212,
+              child: HeroBannerCard(banner: preview, interactive: false),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _title,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('العنوان', Icons.title),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'أدخل عنوان البانر' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _subtitle,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('نص إضافي (اختياري)', Icons.notes),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _emoji,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('الرمز التعبيري', Icons.emoji_emotions_outlined),
+            ),
+            const SizedBox(height: 14),
+            const Text('اللون', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final e in kBannerThemes.entries)
+                  GestureDetector(
+                    onTap: () => setState(() => _theme = e.key),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: e.value),
+                        border: Border.all(
+                          color: _theme == e.key ? kBrown : Colors.transparent,
+                          width: 3,
+                        ),
+                      ),
+                      child: _theme == e.key
+                          ? const Icon(Icons.check, color: Colors.white)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _button,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('نص الزر (اتركه فارغًا بلا زر)', Icons.smart_button_outlined),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _category,
+              isExpanded: true,
+              decoration: _decoration('القسم الذي يفتحه الزر', Icons.category_outlined),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('كل المنتجات')),
+                for (final n in names) DropdownMenuItem(value: n, child: Text(n)),
+              ],
+              onChanged: (v) => setState(() => _category = v ?? ''),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _code,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.characters,
+              decoration: _decoration('كود خصم يظهر على البانر (اختياري)', Icons.local_offer_outlined),
+            ),
+            const SizedBox(height: 16),
+            const Text('فترة العرض (اختياري)', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _dateButton('من', _start, true),
+                const SizedBox(width: 8),
+                _dateButton('إلى', _end, false),
+                if (_start != null || _end != null)
+                  IconButton(
+                    tooltip: 'مسح التواريخ',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => setState(() {
+                      _start = null;
+                      _end = null;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _order,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: _decoration('الترتيب (الأصغر يظهر أولًا)', Icons.sort),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('مفعّل'),
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
