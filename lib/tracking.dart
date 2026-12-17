@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'invoice.dart';
 import 'main.dart';
 
 // ============================================================
 //  تتبّع الطلب للزبون: تبويب "طلباتي" + التتبّع برقم الطلب والهاتف
+//  التحديث تلقائي: كل 10 ثوانٍ في "طلباتي" وكل 8 ثوانٍ في صفحة الطلب
 // ============================================================
 
 const Map<String, String> _labels = {
@@ -130,16 +133,23 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   List<SavedOrder> _saved = [];
   final Map<String, Map<String, dynamic>> _data = {};
   bool _loading = true;
+  bool _busy = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     tabIndex.addListener(_onTab);
     _load();
+    // تحديث تلقائي كل 10 ثوانٍ عندما يكون تبويب "طلباتي" ظاهرًا
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (tabIndex.value == 3) _load();
+    });
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     tabIndex.removeListener(_onTab);
     super.dispose();
   }
@@ -149,17 +159,23 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   }
 
   Future<void> _load() async {
-    final saved = await MyOrders.load();
-    if (!mounted) return;
-    setState(() {
-      _saved = saved;
-      _loading = false;
-    });
-    await Future.wait(saved.map((o) async {
-      final r = await trackOrder(o.code, o.phone);
-      if (r != null && r['ok'] == true) _data[o.code] = r;
-    }));
-    if (mounted) setState(() {});
+    if (_busy) return;
+    _busy = true;
+    try {
+      final saved = await MyOrders.load();
+      if (!mounted) return;
+      setState(() {
+        _saved = saved;
+        _loading = false;
+      });
+      await Future.wait(saved.map((o) async {
+        final r = await trackOrder(o.code, o.phone);
+        if (r != null && r['ok'] == true) _data[o.code] = r;
+      }));
+      if (mounted) setState(() {});
+    } finally {
+      _busy = false;
+    }
   }
 
   Future<void> _open(String code, String phone) async {
@@ -270,7 +286,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                   ],
                 ),
                 subtitle: _data[o.code] == null
-                    ? const Text('اسحب للأسفل لتحديث الحالة')
+                    ? const Text('جارٍ تحديث الحالة...')
                     : Text(
                         '${dzd((_data[o.code]!['total'] as num).toInt())}'
                         '\n${_fmtDate(_data[o.code]!['created_at'] as String?)}',
@@ -308,27 +324,130 @@ class OrderTrackScreen extends StatefulWidget {
 class _OrderTrackScreenState extends State<OrderTrackScreen> {
   Map<String, dynamic>? _d;
   String? _error;
+  bool _busy = false;
+  bool _invoiceBusy = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _d = widget.initial;
     _refresh();
+    // تحديث تلقائي كل 8 ثوانٍ، ويتوقف عند تسليم الطلب أو إلغائه
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      final s = _d?['status'];
+      if (s == 'delivered' || s == 'cancelled') {
+        _timer?.cancel();
+        return;
+      }
+      _refresh(silent: true);
+    });
   }
 
-  Future<void> _refresh() async {
-    final r = await trackOrder(widget.code, widget.phone);
-    if (!mounted) return;
-    setState(() {
-      if (r == null) {
-        _error = 'تعذّر الاتصال. اسحب للأسفل للمحاولة مجددًا.';
-      } else if (r['ok'] == true) {
-        _d = r;
-        _error = null;
-      } else {
-        _error = (r['message'] ?? 'لم نجد الطلب') as String;
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh({bool silent = false}) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final r = await trackOrder(widget.code, widget.phone);
+      if (!mounted) return;
+      setState(() {
+        if (r == null) {
+          // في التحديث التلقائي لا نزعج الزبون برسالة خطأ إن كانت لديه بيانات
+          if (!(silent && _d != null)) {
+            _error = 'تعذّر الاتصال. سنعيد المحاولة تلقائيًا.';
+          }
+        } else if (r['ok'] == true) {
+          _d = r;
+          _error = null;
+        } else {
+          _error = (r['message'] ?? 'لم نجد الطلب') as String;
+        }
+      });
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// يحوّل بيانات التتبّع إلى الشكل الذي تفهمه دالة الفاتورة
+  Map<String, dynamic> _invoiceData(Map<String, dynamic> d) => {
+        'code': widget.code,
+        'phone': widget.phone,
+        'customer_name': d['customer_name'] ?? 'عزيزي الزبون',
+        'items': d['items'] ?? const [],
+        'subtotal': d['subtotal'] ?? 0,
+        'discount_amount': d['discount'] ?? 0,
+        'discount_code': d['discount_code'] ?? '',
+        'delivery_fee': d['delivery_fee'] ?? 0,
+        'total': d['total'] ?? 0,
+        'delivery_method': d['delivery_method'] ?? 'pickup',
+        'address': d['address'] ?? '',
+        'notes': d['notes'] ?? '',
+        'created_at': d['created_at'],
+      };
+
+  Future<void> _shareInvoice(Map<String, dynamic> d) async {
+    if (_invoiceBusy) return;
+    setState(() => _invoiceBusy = true);
+    try {
+      await shareInvoice(_invoiceData(d));
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر إنشاء الفاتورة. تحقق من الاتصال بالإنترنت.');
       }
-    });
+    }
+    if (mounted) setState(() => _invoiceBusy = false);
+  }
+
+  /// إعادة الطلب: يضيف نفس المنتجات المتوفرة إلى السلة
+  void _reorder(Map<String, dynamic> d) {
+    final items = ((d['items'] as List?) ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    var added = 0;
+    var missing = 0;
+    for (final it in items) {
+      final name = '${it['name']}';
+      final qty = ((it['qty'] ?? 1) as num).toInt();
+      Product? match;
+      for (final p in products) {
+        if (p.name == name) {
+          match = p;
+          break;
+        }
+      }
+      if (match != null && match.inStock) {
+        cart.add(match, qty);
+        added++;
+      } else {
+        missing++;
+      }
+    }
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    if (added == 0) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('منتجات هذا الطلب غير متوفرة حاليًا')),
+      );
+      return;
+    }
+    nav.popUntil((route) => route.isFirst);
+    tabIndex.value = 2;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          missing == 0
+              ? 'تمت إضافة منتجات الطلب إلى السلة'
+              : 'أُضيفت $added منتجات، و$missing غير متوفرة حاليًا',
+        ),
+      ),
+    );
   }
 
   Future<void> _contactShop() async {
@@ -423,6 +542,35 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
                 child: Center(child: CircularProgressIndicator()),
               ),
             if (d != null) ..._content(d),
+            if (d != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _invoiceBusy ? null : () => _shareInvoice(d),
+                        icon: _invoiceBusy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.picture_as_pdf_outlined),
+                        label: const Text('فاتورتي PDF'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _reorder(d),
+                        icon: const Icon(Icons.replay),
+                        label: const Text('أعد الطلب'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: kWhatsApp,
