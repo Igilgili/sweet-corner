@@ -287,6 +287,14 @@ class AdminHome extends StatelessWidget {
             ),
           ),
           _AdminTile(
+            icon: Icons.category_outlined,
+            title: 'الأقسام',
+            subtitle: 'إضافة الأقسام وتعديلها وترتيبها وإخفاؤها',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminCategoriesScreen()),
+            ),
+          ),
+          _AdminTile(
             icon: Icons.local_offer_outlined,
             title: 'الخصومات',
             subtitle: 'أكواد الخصم والعروض والتخفيضات',
@@ -511,7 +519,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _desc = TextEditingController(text: (r?['description'] ?? '') as String);
     _price = TextEditingController(text: r == null ? '' : '${r['price']}');
     _emoji = TextEditingController(text: (r?['emoji'] ?? '🍰') as String);
-    _category = (r?['category'] as String?) ?? categories.first.name;
+    _category = (r?['category'] as String?) ??
+        (categories.isNotEmpty ? categories.first.name : 'عام');
     _unit = (r?['unit'] as String?) ?? _units.first;
     if (_unit.isEmpty) _unit = _units.first;
     _color = (r?['color'] as String?) ?? _palette.first;
@@ -1698,6 +1707,236 @@ class _DiscountEditScreenState extends State<DiscountEditScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ============================================================
+//  الأقسام
+// ============================================================
+class AdminCategoriesScreen extends StatefulWidget {
+  const AdminCategoriesScreen({super.key});
+
+  @override
+  State<AdminCategoriesScreen> createState() => _AdminCategoriesScreenState();
+}
+
+class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final rows = await db.from('categories').select().order('sort_order').order('id');
+      _rows = List<Map<String, dynamic>>.from(rows);
+    } catch (_) {
+      if (mounted) {
+        _toast(context, 'تعذّر تحميل الأقسام. هل نفّذتَ ملف categories.sql؟');
+      }
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _toggle(Map<String, dynamic> r, bool v) async {
+    try {
+      await db.from('categories').update({'is_active': v}).eq('id', r['id']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تحديث الحالة');
+    }
+  }
+
+  Future<void> _move(int index, int delta) async {
+    final j = index + delta;
+    if (j < 0 || j >= _rows.length) return;
+    final list = List<Map<String, dynamic>>.from(_rows);
+    final item = list.removeAt(index);
+    list.insert(j, item);
+    try {
+      for (var i = 0; i < list.length; i++) {
+        await db.from('categories').update({'sort_order': i + 1}).eq('id', list[i]['id']);
+      }
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر تغيير الترتيب');
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> row) async {
+    final name = row['name'] as String;
+    try {
+      final used = await db.from('products').select('id').eq('category', name).limit(1);
+      if ((used as List).isNotEmpty) {
+        if (mounted) {
+          _toast(context, 'لا يمكن حذف قسم فيه منتجات. انقل منتجاته أو عطّل القسم بدل حذفه.');
+        }
+        return;
+      }
+      await db.from('categories').delete().eq('id', row['id']);
+      await _load();
+      refreshData();
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحذف');
+    }
+  }
+
+  Future<void> _edit(Map<String, dynamic>? row) async {
+    final nameCtrl = TextEditingController(text: (row?['name'] ?? '') as String);
+    final emojiCtrl = TextEditingController(text: (row?['emoji'] ?? '🍰') as String);
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(row == null ? 'قسم جديد' : 'تعديل القسم'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: 'اسم القسم'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: emojiCtrl,
+              decoration: const InputDecoration(labelText: 'رمز تعبيري'),
+            ),
+          ],
+        ),
+        actions: [
+          if (row != null)
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('delete'),
+              child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'delete') {
+      await _delete(row!);
+      return;
+    }
+    final name = nameCtrl.text.trim();
+    final emoji = emojiCtrl.text.trim().isEmpty ? '🍰' : emojiCtrl.text.trim();
+    if (name.isEmpty) {
+      _toast(context, 'أدخل اسم القسم');
+      return;
+    }
+    try {
+      if (row == null) {
+        var next = 1;
+        for (final r in _rows) {
+          final v = (r['sort_order'] as num).toInt();
+          if (v >= next) next = v + 1;
+        }
+        await db.from('categories').insert({'name': name, 'emoji': emoji, 'sort_order': next});
+      } else {
+        final old = row['name'] as String;
+        await db.from('categories').update({'name': name, 'emoji': emoji}).eq('id', row['id']);
+        if (old != name) {
+          // المنتجات تحمل اسم القسم، فنحدّثها لتبقى مرتبطة بالقسم
+          await db.from('products').update({'category': name}).eq('category', old);
+        }
+      }
+      await _load();
+      refreshData();
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        _toast(context, e.code == '23505' ? 'اسم القسم مستعمل مسبقًا' : 'تعذّر الحفظ');
+      }
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إدارة الأقسام')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(null),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة قسم'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(child: Text('لا توجد أقسام بعد')),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                      itemCount: _rows.length,
+                      itemBuilder: (_, i) {
+                        final r = _rows[i];
+                        final active = r['is_active'] == true;
+                        return Card(
+                          elevation: 0,
+                          color: Colors.white,
+                          surfaceTintColor: Colors.transparent,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: ListTile(
+                            leading: Text(
+                              '${r['emoji']}',
+                              style: const TextStyle(fontSize: 28),
+                            ),
+                            title: Text(
+                              '${r['name']}',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(active ? 'ظاهر للزبائن' : 'مخفي'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'أعلى',
+                                  icon: const Icon(Icons.arrow_upward, size: 20),
+                                  onPressed: i == 0 ? null : () => _move(i, -1),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'أسفل',
+                                  icon: const Icon(Icons.arrow_downward, size: 20),
+                                  onPressed:
+                                      i == _rows.length - 1 ? null : () => _move(i, 1),
+                                ),
+                                Switch(
+                                  value: active,
+                                  onChanged: (v) => _toggle(r, v),
+                                ),
+                              ],
+                            ),
+                            onTap: () => _edit(r),
+                          ),
+                        );
+                      },
+                    ),
+            ),
     );
   }
 }
