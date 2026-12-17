@@ -299,6 +299,61 @@ final Cart cart = Cart();
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
 
+// ---------- مناطق التوصيل (الولايات والبلديات) ----------
+class Wilaya {
+  final int code;
+  final String name;
+  final int? fee; // null = السعر الافتراضي
+  const Wilaya(this.code, this.name, this.fee);
+
+  factory Wilaya.fromMap(Map<String, dynamic> m) =>
+      Wilaya((m['code'] as num).toInt(), m['name'] as String, (m['fee'] as num?)?.toInt());
+}
+
+class Commune {
+  final int id;
+  final int wilayaCode;
+  final String name;
+  final int? fee; // null = سعر الولاية
+  const Commune(this.id, this.wilayaCode, this.name, this.fee);
+
+  factory Commune.fromMap(Map<String, dynamic> m) => Commune(
+        (m['id'] as num).toInt(),
+        (m['wilaya_code'] as num).toInt(),
+        m['name'] as String,
+        (m['fee'] as num?)?.toInt(),
+      );
+}
+
+final ValueNotifier<List<Wilaya>> wilayasNotifier = ValueNotifier<List<Wilaya>>([]);
+final ValueNotifier<List<Commune>> communesNotifier = ValueNotifier<List<Commune>>([]);
+
+String? wilayaName(int? code) {
+  for (final w in wilayasNotifier.value) {
+    if (w.code == code) return w.name;
+  }
+  return null;
+}
+
+String? communeName(int? id) {
+  for (final c in communesNotifier.value) {
+    if (c.id == id) return c.name;
+  }
+  return null;
+}
+
+/// رسوم التوصيل: سعر البلدية، ثم سعر الولاية، ثم السعر الافتراضي.
+/// (للعرض فقط: الخادم يحسب السعر النهائي في place_order)
+int feeFor(int? wilayaCode, int? communeId) {
+  for (final c in communesNotifier.value) {
+    if (c.id == communeId && c.fee != null) return c.fee!;
+  }
+  for (final w in wilayasNotifier.value) {
+    if (w.code == wilayaCode && w.fee != null) return w.fee!;
+  }
+  return deliveryFee.value;
+}
+
 SupabaseClient get db => Supabase.instance.client;
 
 Future<void> initCloud() async {
@@ -437,6 +492,16 @@ Future<void> refreshData() async {
     // نبقي على الأقسام الحالية إن لم يكن جدول الأقسام جاهزًا بعد
   }
   try {
+    final w = await db.from('delivery_wilayas').select().eq('is_active', true).order('code');
+    final c = await db.from('delivery_communes').select().eq('is_active', true).order('name');
+    wilayasNotifier.value =
+        List<Map<String, dynamic>>.from(w).map(Wilaya.fromMap).toList();
+    communesNotifier.value =
+        List<Map<String, dynamic>>.from(c).map(Commune.fromMap).toList();
+  } catch (_) {
+    // بلا مناطق إن لم يكن جدول التوصيل جاهزًا: يبقى السعر الواحد القديم
+  }
+  try {
     final rows = await db.from('discounts').select().order('id');
     offersNotifier.value =
         List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
@@ -454,6 +519,8 @@ Future<Map<String, dynamic>?> placeOrder({
   required DeliveryMethod method,
   required String address,
   required String notes,
+  int? wilayaCode,
+  int? communeId,
 }) async {
   if (!cloudReady) return null;
   try {
@@ -464,6 +531,8 @@ Future<Map<String, dynamic>?> placeOrder({
       'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
       'p_address': address,
       'p_notes': notes,
+      'p_wilaya_code': wilayaCode,
+      'p_commune_id': communeId,
       'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
       'p_discount_code': discount.applied ? discount.code : '',
     });
@@ -1477,6 +1546,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _notes = TextEditingController();
   DeliveryMethod _method = DeliveryMethod.pickup;
   bool _sending = false;
+  int? _wilaya;
+  int? _commune; // 0 = بلدية أخرى (غير مدرجة)
+
+  bool get _isDelivery => _method == DeliveryMethod.delivery;
+  bool get _needsZone => wilayasNotifier.value.isNotEmpty;
+  List<Commune> get _communes =>
+      communesNotifier.value.where((c) => c.wilayaCode == _wilaya).toList();
+  int? get _communeId => (_commune == null || _commune == 0) ? null : _commune;
+  int get _fee {
+    if (!_isDelivery) return 0;
+    if (_needsZone && _wilaya == null) return 0;
+    return feeFor(_wilaya, _communeId);
+  }
 
   @override
   void dispose() {
@@ -1517,11 +1599,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final phone = _phone.text.trim();
     final address = _address.text.trim();
     final notes = _notes.text.trim();
+    var fullAddress = address;
+    if (_isDelivery && _needsZone) {
+      final parts = <String>['ولاية ${wilayaName(_wilaya) ?? ''}'];
+      final cn = communeName(_communeId);
+      if (cn != null) parts.add('بلدية $cn');
+      parts.add(address);
+      fullAddress = parts.join('، ');
+    }
     final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
 
     // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
     final localSubtotal = cart.total;
-    final localFee = _method == DeliveryMethod.delivery ? deliveryFee.value : 0;
+    final localFee = _fee;
     final localDiscount = discount.applied ? discount.amount : 0;
     final localDiscountCode = discount.applied ? discount.code : '';
 
@@ -1531,8 +1621,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       name: name,
       phone: phone,
       method: _method,
-      address: address,
+      address: fullAddress,
       notes: notes,
+      wilayaCode: _isDelivery ? _wilaya : null,
+      communeId: _isDelivery ? _communeId : null,
     );
     if (res != null && res['ok'] == false) {
       // رفض الخادم الطلب (مثلًا نفدت كمية منتج): لا نفتح واتساب
@@ -1555,7 +1647,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       name: name,
       phone: phone,
       method: _method,
-      address: address,
+      address: fullAddress,
       notes: notes,
       subtotal: subtotal,
       fee: fee,
@@ -1640,6 +1732,41 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 12),
             if (_method == DeliveryMethod.delivery) ...[
+              if (_needsZone) ...[
+                DropdownButtonFormField<int>(
+                  value: _wilaya,
+                  isExpanded: true,
+                  menuMaxHeight: 360,
+                  decoration: _dec('الولاية', Icons.map_outlined),
+                  items: [
+                    for (final w in wilayasNotifier.value)
+                      DropdownMenuItem(value: w.code, child: Text(w.name)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _wilaya = v;
+                    _commune = null;
+                  }),
+                  validator: (v) => v == null ? 'اختر الولاية' : null,
+                ),
+                const SizedBox(height: 12),
+                if (_wilaya != null && _communes.isNotEmpty) ...[
+                  DropdownButtonFormField<int>(
+                    key: ValueKey('commune-$_wilaya'),
+                    value: _commune,
+                    isExpanded: true,
+                    menuMaxHeight: 360,
+                    decoration: _dec('البلدية', Icons.location_city_outlined),
+                    items: [
+                      for (final c in _communes)
+                        DropdownMenuItem(value: c.id, child: Text(c.name)),
+                      const DropdownMenuItem(value: 0, child: Text('بلدية أخرى')),
+                    ],
+                    onChanged: (v) => setState(() => _commune = v),
+                    validator: (v) => v == null ? 'اختر البلدية' : null,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
               TextFormField(
                 controller: _address,
                 textInputAction: TextInputAction.next,
@@ -1681,7 +1808,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       child: Row(
                         children: [
                           const Expanded(child: Text('رسوم التوصيل')),
-                          Text(dzd(deliveryFee.value)),
+                          Text(_needsZone && _wilaya == null ? 'اختر الولاية' : dzd(_fee)),
                         ],
                       ),
                     ),
@@ -1709,8 +1836,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
                       const Spacer(),
                       Text(
-                        dzd(payableSubtotal +
-                            (_method == DeliveryMethod.delivery ? deliveryFee.value : 0)),
+                        dzd(payableSubtotal + _fee),
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
