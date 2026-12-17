@@ -69,6 +69,7 @@ class Product {
   final Color color;
   final String? image; // الصورة الرئيسية (رابط أو مسار assets)
   final List<String> images; // كل الصور (حتى 5)
+  final bool inStock; // false = نفدت الكمية
 
   const Product({
     required this.id,
@@ -81,6 +82,7 @@ class Product {
     required this.color,
     this.image,
     this.images = const [],
+    this.inStock = true,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) {
@@ -96,6 +98,7 @@ class Product {
       color: _hexToColor(m['color'] as String?),
       image: images.isNotEmpty ? images.first : null,
       images: images,
+      inStock: m['in_stock'] != false,
     );
   }
 }
@@ -749,7 +752,35 @@ class ProductCard extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: ProductVisual(product: product, radius: 14),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ProductVisual(product: product, radius: 14),
+                    if (!product.inStock)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xB3FFFFFF),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        alignment: Alignment.center,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.red,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'نفدت الكمية',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
             Padding(
@@ -781,7 +812,9 @@ class ProductCard extends StatelessWidget {
                     iconSize: 20,
                     tooltip: 'أضف إلى السلة',
                     icon: const Icon(Icons.add_shopping_cart),
-                    onPressed: () {
+                    onPressed: !product.inStock
+                        ? null
+                        : () {
                       cart.add(product);
                       final messenger = ScaffoldMessenger.of(context);
                       messenger.clearSnackBars();
@@ -1171,7 +1204,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ),
               const Spacer(),
               IconButton.outlined(
-                onPressed: _qty > 1 ? () => setState(() => _qty--) : null,
+                onPressed: (p.inStock && _qty > 1) ? () => setState(() => _qty--) : null,
                 icon: const Icon(Icons.remove),
               ),
               SizedBox(
@@ -1183,7 +1216,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ),
               IconButton.outlined(
-                onPressed: _qty < 50 ? () => setState(() => _qty++) : null,
+                onPressed: (p.inStock && _qty < 50) ? () => setState(() => _qty++) : null,
                 icon: const Icon(Icons.add),
               ),
             ],
@@ -1197,9 +1230,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-            onPressed: _addToCart,
+            onPressed: p.inStock ? _addToCart : null,
             icon: const Icon(Icons.add_shopping_cart),
-            label: Text('أضف إلى السلة  •  ${dzd(p.price * _qty)}'),
+            label: Text(p.inStock
+                ? 'أضف إلى السلة  •  ${dzd(p.price * _qty)}'
+                : 'نفدت الكمية'),
           ),
         ),
       ),
@@ -1467,6 +1502,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!_formKey.currentState!.validate()) return;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final soldOut = cart.lines
+        .where((l) => products.any((x) => x.id == l.product.id && !x.inStock))
+        .map((l) => l.product.name)
+        .toList();
+    if (soldOut.isNotEmpty) {
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(content: Text('نفدت الكمية: ${soldOut.join('، ')}. احذفه من السلة لإكمال الطلب.')),
+      );
+      return;
+    }
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final address = _address.text.trim();
@@ -1488,6 +1534,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       address: address,
       notes: notes,
     );
+    if (res != null && res['ok'] == false) {
+      // رفض الخادم الطلب (مثلًا نفدت كمية منتج): لا نفتح واتساب
+      messenger.clearSnackBars();
+      messenger.showSnackBar(SnackBar(content: Text('${res['message']}')));
+      if (mounted) setState(() => _sending = false);
+      refreshData();
+      return;
+    }
     final saved = res != null;
     if (saved) await MyOrders.add(code, phone);
     final subtotal = (res?['subtotal'] as num?)?.toInt() ?? localSubtotal;
