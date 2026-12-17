@@ -477,7 +477,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             ),
                             subtitle: Text(
                               '${dzd((r['price'] as num).toInt())} · ${r['category']}'
-                              '${active ? '' : ' · مخفي'}',
+                              '${active ? '' : ' · مخفي'}'
+                              '${r['in_stock'] == false ? ' · نفدت الكمية' : ''}',
                             ),
                             trailing: Switch(
                               value: active,
@@ -514,6 +515,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   late String _unit;
   late String _color;
   late bool _active;
+  late bool _inStock;
   late List<String> _images;
   bool _saving = false;
   bool _uploading = false;
@@ -534,6 +536,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     if (_unit.isEmpty) _unit = _units.first;
     _color = (r?['color'] as String?) ?? _palette.first;
     _active = r == null ? true : r['is_active'] == true;
+    _inStock = r == null ? true : r['in_stock'] != false;
     _images = ((r?['images'] as List?) ?? const []).map((e) => e.toString()).toList();
   }
 
@@ -595,6 +598,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       'emoji': emoji,
       'color': _color,
       'images': _images,
+      'in_stock': _inStock,
       'is_active': _active,
     };
     try {
@@ -833,6 +837,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('متوفر حاليًا'),
+              subtitle: const Text('أطفئه عند نفاد الكمية: يبقى ظاهرًا ولا يمكن طلبه'),
+              value: _inStock,
+              onChanged: (v) => setState(() => _inStock = v),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('إظهار المنتج للزبائن'),
