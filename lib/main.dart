@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
+import 'tracking.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
@@ -38,15 +39,23 @@ class Category {
   final String name;
   final String emoji;
   const Category(this.name, this.emoji);
+
+  factory Category.fromMap(Map<String, dynamic> m) =>
+      Category(m['name'] as String, (m['emoji'] ?? '🍰') as String);
 }
 
-const List<Category> categories = [
+/// الأقسام الافتراضية: تُستعمل فقط إن تعذّر تحميل الأقسام من قاعدة البيانات
+const List<Category> _defaultCategories = [
   Category('تقليدية', '🍪'),
   Category('عصرية', '🍰'),
   Category('كيك وتارت', '🎂'),
   Category('مناسبات', '🎁'),
   Category('مرطبات', '🧃'),
 ];
+
+final ValueNotifier<List<Category>> categoriesNotifier =
+    ValueNotifier<List<Category>>(_defaultCategories);
+List<Category> get categories => categoriesNotifier.value;
 
 class Product {
   final int id;
@@ -412,6 +421,18 @@ Future<void> refreshData() async {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
   }
   try {
+    final rows = await db
+        .from('categories')
+        .select()
+        .eq('is_active', true)
+        .order('sort_order')
+        .order('id');
+    categoriesNotifier.value =
+        List<Map<String, dynamic>>.from(rows).map(Category.fromMap).toList();
+  } catch (_) {
+    // نبقي على الأقسام الحالية إن لم يكن جدول الأقسام جاهزًا بعد
+  }
+  try {
     final rows = await db.from('discounts').select().order('id');
     offersNotifier.value =
         List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
@@ -567,7 +588,7 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات'];
+  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
 
   @override
   void initState() {
@@ -597,7 +618,7 @@ class _MainShellState extends State<MainShell> {
       ),
       body: IndexedStack(
         index: tabIndex.value,
-        children: const [HomeScreen(), ProductsScreen(), CartScreen()],
+        children: const [HomeScreen(), ProductsScreen(), CartScreen(), MyOrdersScreen()],
       ),
       bottomNavigationBar: ListenableBuilder(
         listenable: cart,
@@ -629,6 +650,11 @@ class _MainShellState extends State<MainShell> {
                 child: const Icon(Icons.shopping_cart, color: kPrimary),
               ),
               label: 'السلة',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
+              label: 'طلباتي',
             ),
           ],
         ),
@@ -782,9 +808,9 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<Product>>(
-      valueListenable: productsNotifier,
-      builder: (context, _, __) => RefreshIndicator(
+    return ListenableBuilder(
+      listenable: Listenable.merge([productsNotifier, categoriesNotifier]),
+      builder: (context, _) => RefreshIndicator(
         onRefresh: refreshData,
         child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -958,7 +984,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    categoriesNotifier.addListener(_onCategories);
+  }
+
+  void _onCategories() {
+    // إن حُذف القسم المختار نرجع إلى "الكل"
+    if (categoryFilter.value != 'الكل' &&
+        !categories.any((c) => c.name == categoryFilter.value)) {
+      categoryFilter.value = 'الكل';
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    categoriesNotifier.removeListener(_onCategories);
     _search.dispose();
     super.dispose();
   }
@@ -1442,6 +1484,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       notes: notes,
     );
     final saved = res != null;
+    if (saved) await MyOrders.add(code, phone);
     final subtotal = (res?['subtotal'] as num?)?.toInt() ?? localSubtotal;
     final fee = (res?['delivery_fee'] as num?)?.toInt() ?? localFee;
     final disc = (res?['discount'] as num?)?.toInt() ?? localDiscount;
@@ -1473,9 +1516,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        duration: const Duration(seconds: 8),
         content: Text(saved
             ? 'تم تسجيل طلبك رقم $code'
             : 'تم فتح واتساب، اضغط على إرسال لإتمام طلبك'),
+        action: saved
+            ? SnackBarAction(
+                label: 'تتبّع الطلب',
+                onPressed: () => tabIndex.value = 3,
+              )
+            : null,
       ),
     );
   }
