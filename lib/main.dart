@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -296,6 +297,109 @@ Future<void> initCloud() async {
   }
 }
 
+// ---------- أكواد الخصم ----------
+final ValueNotifier<List<Map<String, dynamic>>> offersNotifier =
+    ValueNotifier<List<Map<String, dynamic>>>([]);
+
+class DiscountState extends ChangeNotifier {
+  String code = '';
+  int amount = 0;
+  String message = '';
+  bool loading = false;
+
+  bool get applied => code.isNotEmpty && amount > 0;
+
+  List<Map<String, dynamic>> _payload() =>
+      cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList();
+
+  Future<Map<String, dynamic>> _calc(String c) async {
+    final r = await db.rpc('calc_discount', params: {'p_code': c, 'p_items': _payload()});
+    return Map<String, dynamic>.from(r as Map);
+  }
+
+  Future<void> apply(String input) async {
+    final c = input.trim();
+    if (c.isEmpty) return;
+    if (cart.isEmpty) {
+      message = 'السلة فارغة';
+      notifyListeners();
+      return;
+    }
+    if (!cloudReady) {
+      message = 'تطبيق الخصم يحتاج اتصالًا بالإنترنت';
+      notifyListeners();
+      return;
+    }
+    loading = true;
+    message = '';
+    notifyListeners();
+    try {
+      final r = await _calc(c);
+      if (r['ok'] == true) {
+        code = c.toUpperCase();
+        amount = (r['amount'] as num).toInt();
+      } else {
+        code = '';
+        amount = 0;
+      }
+      message = (r['message'] ?? '') as String;
+    } catch (_) {
+      code = '';
+      amount = 0;
+      message = 'تعذّر التحقق من الكود. تحقق من الاتصال.';
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  /// إعادة حساب الخصم عند تغيّر محتوى السلة
+  Future<void> refresh() async {
+    if (code.isEmpty) return;
+    if (cart.isEmpty) {
+      clear();
+      return;
+    }
+    try {
+      final r = await _calc(code);
+      if (r['ok'] == true) {
+        amount = (r['amount'] as num).toInt();
+      } else {
+        code = '';
+        amount = 0;
+        message = (r['message'] ?? '') as String;
+      }
+    } catch (_) {
+      // نبقي على آخر قيمة محسوبة
+    }
+    notifyListeners();
+  }
+
+  void clear() {
+    code = '';
+    amount = 0;
+    message = '';
+    loading = false;
+    notifyListeners();
+  }
+}
+
+final DiscountState discount = DiscountState();
+
+/// مجموع السلة بعد الخصم (دون التوصيل)
+int get payableSubtotal => cart.total - (discount.applied ? discount.amount : 0);
+
+bool _offerIsLive(Map<String, dynamic> o) {
+  if (o['show_on_home'] != true || o['is_active'] != true) return false;
+  final now = DateTime.now();
+  final start = DateTime.tryParse('${o['starts_at'] ?? ''}');
+  final end = DateTime.tryParse('${o['ends_at'] ?? ''}');
+  if (start != null && start.isAfter(now)) return false;
+  if (end != null && end.isBefore(now)) return false;
+  final max = o['max_uses'];
+  if (max is num && ((o['used_count'] ?? 0) as num) >= max) return false;
+  return true;
+}
+
 /// تحميل المنتجات وسعر التوصيل من قاعدة البيانات
 Future<void> refreshData() async {
   if (!cloudReady) return;
@@ -307,43 +411,39 @@ Future<void> refreshData() async {
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
   }
+  try {
+    final rows = await db.from('discounts').select().order('id');
+    offersNotifier.value =
+        List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
+  } catch (_) {
+    // لا عروض إن لم يكن جدول الخصومات جاهزًا بعد
+  }
 }
 
-/// حفظ الطلب في قاعدة البيانات. يعيد true عند النجاح.
-Future<bool> saveOrder({
+/// إنشاء الطلب على الخادم (الأسعار والتوصيل والخصم تُحسب هناك). يعيد null عند الفشل.
+Future<Map<String, dynamic>?> placeOrder({
   required String code,
   required String name,
   required String phone,
   required DeliveryMethod method,
   required String address,
   required String notes,
-  required int fee,
 }) async {
-  if (!cloudReady) return false;
+  if (!cloudReady) return null;
   try {
-    await db.from('orders').insert({
-      'code': code,
-      'customer_name': name,
-      'phone': phone,
-      'delivery_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
-      'address': address,
-      'notes': notes,
-      'items': cart.lines
-          .map((l) => {
-                'id': l.product.id,
-                'name': l.product.name,
-                'price': l.product.price,
-                'qty': l.qty,
-              })
-          .toList(),
-      'subtotal': cart.total,
-      'delivery_fee': fee,
-      'total': cart.total + fee,
-      'status': 'new',
+    final r = await db.rpc('place_order', params: {
+      'p_code': code,
+      'p_name': name,
+      'p_phone': phone,
+      'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
+      'p_address': address,
+      'p_notes': notes,
+      'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
+      'p_discount_code': discount.applied ? discount.code : '',
     });
-    return true;
+    return Map<String, dynamic>.from(r as Map);
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
@@ -386,7 +486,11 @@ String buildOrderMessage({
   required DeliveryMethod method,
   required String address,
   required String notes,
+  required int subtotal,
   required int fee,
+  required int discountAmount,
+  required String discountCode,
+  required int total,
 }) {
   final b = StringBuffer();
   b.writeln('السلام عليكم، طلب جديد من تطبيق $kStoreName 🍰');
@@ -396,9 +500,10 @@ String buildOrderMessage({
     b.writeln('• ${l.product.name} × ${l.qty} = ${dzd(l.total)}');
   }
   b.writeln();
-  b.writeln('المجموع الفرعي: ${dzd(cart.total)}');
+  b.writeln('المجموع الفرعي: ${dzd(subtotal)}');
+  if (discountAmount > 0) b.writeln('الخصم ($discountCode): -${dzd(discountAmount)}');
   if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
-  b.writeln('الإجمالي: ${dzd(cart.total + fee)}');
+  b.writeln('الإجمالي: ${dzd(total)}');
   b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
   b.writeln('الاسم: $name');
   b.writeln('الهاتف: $phone');
@@ -413,6 +518,7 @@ String buildOrderMessage({
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initCloud();
+  cart.addListener(() => discount.refresh());
   runApp(const SweetCornerApp());
   refreshData(); // تحميل البيانات من السحابة بعد ظهور التطبيق
 }
@@ -780,6 +886,8 @@ class HomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 22),
 
+        const _OffersSection(),
+
         // منتجات مميزة
         const _SectionTitle('منتجات مميزة'),
         const SizedBox(height: 8),
@@ -1082,7 +1190,7 @@ class CartScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: cart,
+      listenable: Listenable.merge([cart, discount]),
       builder: (context, _) {
         if (cart.isEmpty) {
           return Center(
@@ -1147,12 +1255,14 @@ class CartScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const _DiscountBox(),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       const Text('المجموع', style: TextStyle(fontSize: 17, color: kBrown)),
                       const Spacer(),
                       Text(
-                        dzd(cart.total),
+                        dzd(payableSubtotal),
                         style: const TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.bold,
@@ -1314,19 +1424,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final phone = _phone.text.trim();
     final address = _address.text.trim();
     final notes = _notes.text.trim();
-    final fee = _method == DeliveryMethod.delivery ? deliveryFee.value : 0;
     final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
 
+    // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
+    final localSubtotal = cart.total;
+    final localFee = _method == DeliveryMethod.delivery ? deliveryFee.value : 0;
+    final localDiscount = discount.applied ? discount.amount : 0;
+    final localDiscountCode = discount.applied ? discount.code : '';
+
     setState(() => _sending = true);
-    final saved = await saveOrder(
+    final res = await placeOrder(
       code: code,
       name: name,
       phone: phone,
       method: _method,
       address: address,
       notes: notes,
-      fee: fee,
     );
+    final saved = res != null;
+    final subtotal = (res?['subtotal'] as num?)?.toInt() ?? localSubtotal;
+    final fee = (res?['delivery_fee'] as num?)?.toInt() ?? localFee;
+    final disc = (res?['discount'] as num?)?.toInt() ?? localDiscount;
+    final dcode = (res?['discount_code'] as String?) ?? localDiscountCode;
+    final total = (res?['total'] as num?)?.toInt() ?? (subtotal - disc + fee);
+
     final message = buildOrderMessage(
       code: code,
       name: name,
@@ -1334,7 +1455,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       method: _method,
       address: address,
       notes: notes,
+      subtotal: subtotal,
       fee: fee,
+      discountAmount: disc,
+      discountCode: dcode,
+      total: total,
     );
     final ok = await openWhatsApp(messenger, message);
     if (!saved && !ok) {
@@ -1342,6 +1467,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     cart.clear();
+    discount.clear();
     nav.popUntil((route) => route.isFirst);
     tabIndex.value = 0;
     messenger.clearSnackBars();
@@ -1450,13 +1576,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ],
                       ),
                     ),
+                  if (discount.applied)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'الخصم (${discount.code})',
+                              style: const TextStyle(color: Color(0xFF2E7D32)),
+                            ),
+                          ),
+                          Text(
+                            '-${dzd(discount.amount)}',
+                            style: const TextStyle(color: Color(0xFF2E7D32)),
+                          ),
+                        ],
+                      ),
+                    ),
                   const Divider(height: 20),
                   Row(
                     children: [
                       const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
                       const Spacer(),
                       Text(
-                        dzd(cart.total +
+                        dzd(payableSubtotal +
                             (_method == DeliveryMethod.delivery ? deliveryFee.value : 0)),
                         style: const TextStyle(
                           fontSize: 18,
@@ -1546,6 +1690,168 @@ class _ProductGalleryState extends State<ProductGallery> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ============================================================
+//  العروض في الصفحة الرئيسية + خانة كود الخصم في السلة
+// ============================================================
+class _OffersSection extends StatelessWidget {
+  const _OffersSection();
+
+  String _text(Map<String, dynamic> o) {
+    final v = (o['value'] as num).toInt();
+    final off = o['type'] == 'percent' ? '$v%' : dzd(v);
+    var t = 'خصم $off بالكود ${o['code']}';
+    final ends = DateTime.tryParse('${o['ends_at'] ?? ''}')?.toLocal();
+    if (ends != null) {
+      t += '  (حتى \u200E${ends.year}/${ends.month}/${ends.day}\u200E)';
+    }
+    return t;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<Map<String, dynamic>>>(
+      valueListenable: offersNotifier,
+      builder: (context, offers, _) {
+        if (offers.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionTitle('العروض والتخفيضات'),
+            const SizedBox(height: 8),
+            for (final o in offers)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: kPrimarySoft,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: ListTile(
+                  leading: const Text('🎉', style: TextStyle(fontSize: 28)),
+                  title: Text(
+                    ('${o['title'] ?? ''}').isEmpty ? 'عرض خاص' : '${o['title']}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+                  ),
+                  subtitle: Text(_text(o)),
+                  trailing: TextButton(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: '${o['code']}'));
+                      final m = ScaffoldMessenger.of(context);
+                      m.clearSnackBars();
+                      m.showSnackBar(SnackBar(content: Text('تم نسخ الكود ${o['code']}')));
+                    },
+                    child: const Text('نسخ'),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 14),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DiscountBox extends StatefulWidget {
+  const _DiscountBox();
+
+  @override
+  State<_DiscountBox> createState() => _DiscountBoxState();
+}
+
+class _DiscountBoxState extends State<_DiscountBox> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: discount,
+      builder: (context, _) {
+        if (discount.applied) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F5E9),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.local_offer, color: Color(0xFF2E7D32), size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'الكود ${discount.code}: -${dzd(discount.amount)}',
+                    style: const TextStyle(
+                      color: Color(0xFF2E7D32),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    _controller.clear();
+                    discount.clear();
+                  },
+                  child: const Text('إزالة'),
+                ),
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      hintText: 'كود الخصم',
+                      isDense: true,
+                      filled: true,
+                      fillColor: kCream,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: discount.loading ? null : () => discount.apply(_controller.text),
+                  child: discount.loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('تطبيق'),
+                ),
+              ],
+            ),
+            if (discount.message.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  discount.message,
+                  style: const TextStyle(fontSize: 12, color: Colors.red),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
