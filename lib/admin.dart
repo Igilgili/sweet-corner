@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'admin_dashboard.dart';
 import 'invoice.dart';
 import 'main.dart';
 import 'reviews.dart';
@@ -85,7 +86,7 @@ class _AdminGateState extends State<AdminGate> {
           onLoggedIn: () => setState(() => _state = _GateState.admin),
         );
       case _GateState.admin:
-        return AdminHome(
+        return AdminDashboardHome(
           onLogout: () async {
             final nav = Navigator.of(context);
             try {
