@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
+import 'reviews.dart';
 import 'tracking.dart';
 
 // ============================================================
@@ -439,6 +440,7 @@ Future<void> refreshData() async {
   } catch (_) {
     // لا عروض إن لم يكن جدول الخصومات جاهزًا بعد
   }
+  await loadRatings();
 }
 
 /// إنشاء الطلب على الخادم (الأسعار والتوصيل والخصم تُحسب هناك). يعيد null عند الفشل.
@@ -759,6 +761,7 @@ class ProductCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
               ),
             ),
+            RatingBadge(productId: product.id),
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 8),
               child: Row(
@@ -1185,6 +1188,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          ReviewsSection(product: p),
         ],
       ),
       bottomNavigationBar: SafeArea(
