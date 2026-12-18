@@ -105,7 +105,7 @@ class Product {
       color: _hexToColor(m['color'] as String?),
       image: images.isNotEmpty ? images.first : null,
       images: images,
-      inStock: m['in_stock'] != false && ((m['stock_quantity'] as num?)?.toInt() ?? 1) > 0,
+      inStock: m['in_stock'] != false && ((m['stock_quantity'] as num?)?.toInt() ?? -1) != 0,
       stockQuantity: (m['stock_quantity'] as num?)?.toInt() ?? -1,
     );
   }
