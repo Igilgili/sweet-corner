@@ -761,7 +761,7 @@ class _MainShellState extends State<MainShell> {
     tabIndex.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        // AppUpdateChecker.check(context);
+        AppUpdateChecker.check(context);
       }
     });
   }
