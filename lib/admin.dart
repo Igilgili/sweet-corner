@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_dashboard.dart';
+import 'baker_calculator.dart';
 import 'invoice.dart';
 import 'main.dart';
 import 'reviews.dart';
@@ -285,6 +286,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'ما يظهر أعلى الصفحة الرئيسية، مع جدولة البداية والنهاية',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminBannersScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.calculate_outlined,
+            title: 'حاسبة الحلواني',
+            subtitle: 'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const BakerCalculatorScreen()),
             ),
           ),
           _AdminTile(
