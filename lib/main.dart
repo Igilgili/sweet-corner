@@ -15,6 +15,7 @@ import 'tracking.dart';
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
+const String kAppVersion = '1.0.0';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -301,6 +302,10 @@ final Cart cart = Cart();
 // ============================================================
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
+final ValueNotifier<bool> storeIsOpen = ValueNotifier<bool>(true);
+final ValueNotifier<int> minDeliveryAmount = ValueNotifier<int>(0);
+final ValueNotifier<String> latestAppVersion = ValueNotifier<String>('');
+final ValueNotifier<String> latestApkUrl = ValueNotifier<String>('');
 
 // ---------- مناطق التوصيل (الولايات والبلديات) ----------
 class Wilaya {
