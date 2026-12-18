@@ -11,6 +11,7 @@ import 'extras.dart';
 import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
+import 'bakery_calculator.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
@@ -75,7 +76,6 @@ class Product {
   final String? image; // الصورة الرئيسية (رابط أو مسار assets)
   final List<String> images; // كل الصور (حتى 5)
   final bool inStock; // false = نفدت الكمية
-  final int stockQuantity; // عدد القطع المتوفرة (-1 يعني غير محدد/مفتوح)
 
   const Product({
     required this.id,
@@ -89,7 +89,6 @@ class Product {
     this.image,
     this.images = const [],
     this.inStock = true,
-    this.stockQuantity = -1,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) {
@@ -105,8 +104,7 @@ class Product {
       color: _hexToColor(m['color'] as String?),
       image: images.isNotEmpty ? images.first : null,
       images: images,
-      inStock: m['in_stock'] != false && ((m['stock_quantity'] as num?)?.toInt() ?? -1) != 0,
-      stockQuantity: (m['stock_quantity'] as num?)?.toInt() ?? -1,
+      inStock: m['in_stock'] != false,
     );
   }
 }
@@ -380,35 +378,6 @@ Future<void> initCloud() async {
 // ---------- أكواد الخصم ----------
 final ValueNotifier<List<Map<String, dynamic>>> offersNotifier =
     ValueNotifier<List<Map<String, dynamic>>>([]);
-
-// ---------- التنبيهات والإشعارات ----------
-class AppNotification {
-  final String title;
-  final String body;
-  final String type; // 'order' أو 'update' أو 'offer'
-  final DateTime date;
-  bool read;
-
-  AppNotification({
-    required this.title,
-    required this.body,
-    required this.type,
-    required this.date,
-    this.read = false,
-  });
-}
-
-final ValueNotifier<List<AppNotification>> notificationsNotifier =
-    ValueNotifier<List<AppNotification>>([]);
-
-void addLocalNotification(String title, String body, String type) {
-  final list = List<AppNotification>.from(notificationsNotifier.value);
-  list.insert(
-    0,
-    AppNotification(title: title, body: body, type: type, date: DateTime.now()),
-  );
-  notificationsNotifier.value = list;
-}
 
 // ---------- بانرات الصفحة الرئيسية ----------
 final ValueNotifier<List<Map<String, dynamic>>> bannersNotifier =
@@ -753,17 +722,12 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
+  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي', 'حاسبة المحل'];
 
   @override
   void initState() {
     super.initState();
     tabIndex.addListener(_onTabChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        AppUpdateChecker.listen(context);
-      }
-    });
   }
 
   @override
@@ -785,36 +749,16 @@ class _MainShellState extends State<MainShell> {
           ),
           child: Text(_titles[tabIndex.value]),
         ),
-        actions: [
-          ValueListenableBuilder<List<AppNotification>>(
-            valueListenable: notificationsNotifier,
-            builder: (context, list, _) {
-              final unread = list.where((n) => !n.read).length;
-              return IconButton(
-                tooltip: 'التنبيهات',
-                icon: Badge(
-                  isLabelVisible: unread > 0,
-                  label: Text('$unread'),
-                  child: const Icon(Icons.notifications_outlined),
-                ),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-                ),
-              );
-            },
-          ),
-          IconButton(
-            tooltip: 'الشكاوى والمقترحات',
-            icon: const Icon(Icons.support_agent_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const ComplaintsScreen()),
-            ),
-          ),
-        ],
       ),
       body: IndexedStack(
         index: tabIndex.value,
-        children: const [HomeScreen(), ProductsScreen(), CartScreen(), MyOrdersScreen()],
+        children: const [
+          HomeScreen(),
+          ProductsScreen(),
+          CartScreen(),
+          MyOrdersScreen(),
+          BakeryCalculatorScreen(),
+        ],
       ),
       bottomNavigationBar: ListenableBuilder(
         listenable: cart,
@@ -851,6 +795,11 @@ class _MainShellState extends State<MainShell> {
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
               label: 'طلباتي',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.calculate_outlined),
+              selectedIcon: Icon(Icons.calculate, color: kPrimary),
+              label: 'الحاسبة',
             ),
           ],
         ),
@@ -948,7 +897,7 @@ class ProductCard extends StatelessWidget {
                   children: [
                     ProductVisual(product: product, radius: 14),
                     FavHeart(product: product),
-                    if (!product.inStock || product.stockQuantity == 0)
+                    if (!product.inStock)
                       Container(
                         decoration: BoxDecoration(
                           color: const Color(0xB3FFFFFF),
@@ -956,45 +905,16 @@ class ProductCard extends StatelessWidget {
                         ),
                         alignment: Alignment.center,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
                             color: Colors.red,
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.block, color: Colors.white, size: 14),
-                              SizedBox(width: 4),
-                              Text(
-                                'غير متوفر',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else if (product.stockQuantity > 0)
-                      PositionedDirectional(
-                        top: 6,
-                        start: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: product.stockQuantity <= 5
-                                ? Colors.orange.shade800
-                                : const Color(0xCC2E7D32),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'متوفر: ${product.stockQuantity}',
-                            style: const TextStyle(
+                          child: const Text(
+                            'نفدت الكمية',
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -1221,48 +1141,19 @@ class HomeScreen extends StatelessWidget {
                 style: TextStyle(color: kMuted),
               ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kWhatsApp,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () => openWhatsApp(
-                      ScaffoldMessenger.of(context),
-                      'السلام عليكم، أرغب في طلبية خاصة لمناسبة. هل يمكنكم مساعدتي؟',
-                    ),
-                    icon: const Icon(Icons.chat),
-                    label: const Text('واتساب'),
-                  ),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: kPrimary,
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: kPrimary),
-                    ),
-                    onPressed: () async {
-                      final uri = Uri.parse('tel:+$kWhatsAppNumber');
-                      if (await canLaunchUrl(uri)) {
-                        await launchUrl(uri);
-                      }
-                    },
-                    icon: const Icon(Icons.call),
-                    label: const Text('اتصال مباشر'),
-                  ),
-                ],
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: kWhatsApp,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => openWhatsApp(
+                  ScaffoldMessenger.of(context),
+                  'السلام عليكم، أرغب في طلبية خاصة لمناسبة. هل يمكنكم مساعدتي؟',
+                ),
+                icon: const Icon(Icons.chat),
+                label: const Text('تواصل عبر واتساب'),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        // تذييل التطبيق مع رقم الإصدار
-        Center(
-          child: Text(
-            '$kStoreName · الإصدار $kAppVersion',
-            style: const TextStyle(fontSize: 12, color: kMuted),
           ),
         ),
       ],
@@ -2592,267 +2483,6 @@ class HeroBannerCard extends StatelessWidget {
           const SizedBox(width: 8),
           Text(emoji, style: const TextStyle(fontSize: 60)),
         ],
-      ),
-    );
-  }
-}
-
-
-// ============================================================
-//  شاشة التنبيهات (حالة الطلبات وتحديثات التطبيق)
-// ============================================================
-class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
-
-  @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
-}
-
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // تعليم الكل كمقروء عند فتح الشاشة
-    final updated = notificationsNotifier.value.map((n) {
-      n.read = true;
-      return n;
-    }).toList();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      notificationsNotifier.value = updated;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('التنبيهات'),
-        actions: [
-          IconButton(
-            tooltip: 'فحص التحديثات',
-            icon: const Icon(Icons.system_update_outlined),
-            onPressed: () {
-              final latest = latestAppVersion.value.trim();
-              final hasUpdate = latest.isNotEmpty && latest != kAppVersion;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    hasUpdate
-                        ? 'يوجد تحديث جديد متاح: الإصدار $latest'
-                        : 'أنت تستخدم أحدث إصدار ($kAppVersion)',
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: ValueListenableBuilder<List<AppNotification>>(
-        valueListenable: notificationsNotifier,
-        builder: (context, list, _) {
-          if (list.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.notifications_none, size: 64, color: kMuted),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'لا توجد تنبيهات حالياً',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: kBrown),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'ستصلك هنا تنبيهات الطلبات وتحديثات التطبيق',
-                    style: TextStyle(color: kMuted),
-                  ),
-                ],
-              ),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, i) {
-              final n = list[i];
-              final icon = n.type == 'update'
-                  ? Icons.system_update
-                  : n.type == 'order'
-                      ? Icons.local_shipping_outlined
-                      : Icons.local_offer_outlined;
-              return Card(
-                color: Colors.white,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: kPrimarySoft,
-                    child: Icon(icon, color: kPrimary),
-                  ),
-                  title: Text(
-                    n.title,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
-                  ),
-                  subtitle: Text(n.body),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-// ============================================================
-//  شاشة الشكاوى والمقترحات (تُحفظ في Supabase + واتساب)
-// ============================================================
-class ComplaintsScreen extends StatefulWidget {
-  const ComplaintsScreen({super.key});
-
-  @override
-  State<ComplaintsScreen> createState() => _ComplaintsScreenState();
-}
-
-class _ComplaintsScreenState extends State<ComplaintsScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _phone = TextEditingController();
-  final _orderCode = TextEditingController();
-  final _message = TextEditingController();
-  String _type = 'شكوى';
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _phone.dispose();
-    _orderCode.dispose();
-    _message.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _sending = true);
-    final messenger = ScaffoldMessenger.of(context);
-    var saved = false;
-    if (cloudReady) {
-      try {
-        await db.from('complaints').insert({
-          'type': _type,
-          'customer_name': _name.text.trim(),
-          'phone': _phone.text.trim(),
-          'order_code': _orderCode.text.trim(),
-          'message': _message.text.trim(),
-        });
-        saved = true;
-      } catch (_) {
-        saved = false;
-      }
-    }
-    if (saved) {
-      addLocalNotification(
-        'تم استلام رسالتك ($_type)',
-        'شكراً لتواصلك معنا، سيتم مراجعة رسالتك في أقرب وقت.',
-        'order',
-      );
-      messenger.showSnackBar(
-        const SnackBar(content: Text('تم إرسال رسالتك بنجاح، شكراً لتواصلك معنا')),
-      );
-      if (mounted) Navigator.of(context).pop();
-    } else {
-      final text = 'رسالة ($_type) من تطبيق $kStoreName\n'
-          'الاسم: ${_name.text.trim()}\n'
-          'الهاتف: ${_phone.text.trim()}\n'
-          '${_orderCode.text.trim().isEmpty ? '' : 'رقم الطلب: ${_orderCode.text.trim()}\n'}'
-          'التفاصيل: ${_message.text.trim()}';
-      await openWhatsApp(messenger, text);
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('الشكاوى والمقترحات')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const Text(
-              'رأيك يهمنا لتحسين خدماتنا في ركن الحلويات',
-              style: TextStyle(color: kMuted),
-            ),
-            const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'شكوى', label: Text('شكوى'), icon: Icon(Icons.report_problem_outlined)),
-                ButtonSegment(value: 'اقتراح', label: Text('اقتراح'), icon: Icon(Icons.lightbulb_outline)),
-              ],
-              selected: {_type},
-              onSelectionChanged: (s) => setState(() => _type = s.first),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(
-                labelText: 'الاسم الكامل',
-                prefixIcon: const Icon(Icons.person_outline),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-              validator: (v) => (v == null || v.trim().length < 2) ? 'أدخل اسمك' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: 'رقم الهاتف',
-                prefixIcon: const Icon(Icons.phone_outlined),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-              validator: (v) => (v == null || v.trim().length < 9) ? 'أدخل رقم هاتف صحيح' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _orderCode,
-              decoration: InputDecoration(
-                labelText: 'رقم الطلب (اختياري)',
-                prefixIcon: const Icon(Icons.receipt_long_outlined),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _message,
-              maxLines: 4,
-              decoration: InputDecoration(
-                labelText: 'اكتب تفاصيل الشكوى أو الاقتراح',
-                alignLabelWithHint: true,
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-              validator: (v) => (v == null || v.trim().length < 5) ? 'أدخل التفاصيل' : null,
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              onPressed: _sending ? null : _send,
-              icon: const Icon(Icons.send),
-              label: const Text('إرسال'),
-            ),
-          ],
-        ),
       ),
     );
   }
