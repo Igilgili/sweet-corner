@@ -1021,10 +1021,39 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                                     ],
                                   ),
                                   subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '\u200E${r['code']}\u200E · ${dzd((r['total'] as num).toInt())}'
-                                      '\n${_fmtDate(r['created_at'] as String?)}',
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              '\u200E${r['code']}\u200E',
+                                              style: const TextStyle(fontSize: 12, color: kMuted),
+                                            ),
+                                            const Text(' · '),
+                                            Text(
+                                              dzd((r['total'] as num).toInt()),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: kPrimary,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.access_time, size: 12, color: kMuted),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              _fmtDate(r['created_at'] as String?),
+                                              style: const TextStyle(fontSize: 11, color: kMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   isThreeLine: true,
@@ -1069,6 +1098,34 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Future<void> _setStatus(String s) async {
     if (s == _status || _busy) return;
+
+    // طلب تأكيد عند التسليم أو الإلغاء
+    if (s == 'delivered' || s == 'cancelled') {
+      final isCancel = s == 'cancelled';
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(isCancel ? 'تأكيد إلغاء الطلب' : 'تأكيد تسليم الطلب'),
+          content: Text('هل أنت متأكد من تغيير حالة الطلب إلى "${_statusLabels[s]}"؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('تراجع'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: isCancel ? Colors.red : const Color(0xFF2E7D32),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('نعم، تأكيد'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+
     setState(() => _busy = true);
     try {
       await db.from('orders').update({'status': s}).eq('id', widget.row['id']);
@@ -1138,9 +1195,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              _fmtDate(r['created_at'] as String?),
-              style: const TextStyle(color: kMuted, fontSize: 12),
+            Row(
+              children: [
+                const Icon(Icons.calendar_today, size: 13, color: kMuted),
+                const SizedBox(width: 6),
+                Text(
+                  _fmtDate(r['created_at'] as String?),
+                  style: const TextStyle(color: kMuted, fontSize: 12),
+                ),
+              ],
             ),
           ]),
           _card([
