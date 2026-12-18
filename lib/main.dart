@@ -761,7 +761,7 @@ class _MainShellState extends State<MainShell> {
     tabIndex.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        AppUpdateChecker.check(context);
+        // AppUpdateChecker.check(context);
       }
     });
   }
@@ -2631,7 +2631,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           IconButton(
             tooltip: 'فحص التحديثات',
             icon: const Icon(Icons.system_update_outlined),
-            onPressed: () => AppUpdateChecker.check(context),
+            onPressed: () {
+              final latest = latestAppVersion.value.trim();
+              final hasUpdate = latest.isNotEmpty && latest != kAppVersion;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    hasUpdate
+                        ? 'يوجد تحديث جديد متاح: الإصدار $latest'
+                        : 'أنت تستخدم أحدث إصدار ($kAppVersion)',
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
