@@ -45,6 +45,52 @@ void _toast(BuildContext context, String message) {
   m.showSnackBar(SnackBar(content: Text(message)));
 }
 
+/// دالة مشتركة لإعادة الطلب بضغطة واحدة
+void _reorderItems(BuildContext context, Map<String, dynamic> d) {
+  final items = ((d['items'] as List?) ?? const [])
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  var added = 0;
+  var missing = 0;
+  for (final it in items) {
+    final name = '${it['name']}';
+    final qty = ((it['qty'] ?? 1) as num).toInt();
+    Product? match;
+    for (final p in products) {
+      if (p.name == name) {
+        match = p;
+        break;
+      }
+    }
+    if (match != null && match.inStock) {
+      cart.add(match, qty);
+      added++;
+    } else {
+      missing++;
+    }
+  }
+  final nav = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.clearSnackBars();
+  if (added == 0) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('منتجات هذا الطلب غير متوفرة حاليًا')),
+    );
+    return;
+  }
+  nav.popUntil((route) => route.isFirst);
+  tabIndex.value = 2;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        missing == 0
+            ? 'تمت إضافة منتجات الطلب إلى السلة'
+            : 'أُضيفت $added منتجات، و$missing غير متوفرة حاليًا',
+      ),
+    ),
+  );
+}
+
 // ---------- الطلبات المحفوظة على هاتف الزبون ----------
 class SavedOrder {
   final String code;
@@ -287,9 +333,26 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                 ),
                 subtitle: _data[o.code] == null
                     ? const Text('جارٍ تحديث الحالة...')
-                    : Text(
-                        '${dzd((_data[o.code]!['total'] as num).toInt())}'
-                        '\n${_fmtDate(_data[o.code]!['created_at'] as String?)}',
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${dzd((_data[o.code]!['total'] as num).toInt())}\n${_fmtDate(_data[o.code]!['created_at'] as String?)}',
+                          ),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () => _reorderItems(context, _data[o.code]!),
+                              icon: const Icon(Icons.replay, size: 16),
+                              label: const Text('أعد الطلب', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                        ],
                       ),
                 isThreeLine: _data[o.code] != null,
                 trailing: const Icon(Icons.chevron_left),
@@ -358,7 +421,6 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
       if (!mounted) return;
       setState(() {
         if (r == null) {
-          // في التحديث التلقائي لا نزعج الزبون برسالة خطأ إن كانت لديه بيانات
           if (!(silent && _d != null)) {
             _error = 'تعذّر الاتصال. سنعيد المحاولة تلقائيًا.';
           }
@@ -374,7 +436,6 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
     }
   }
 
-  /// يحوّل بيانات التتبّع إلى الشكل الذي تفهمه دالة الفاتورة
   Map<String, dynamic> _invoiceData(Map<String, dynamic> d) => {
         'code': widget.code,
         'phone': widget.phone,
@@ -402,52 +463,6 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
       }
     }
     if (mounted) setState(() => _invoiceBusy = false);
-  }
-
-  /// إعادة الطلب: يضيف نفس المنتجات المتوفرة إلى السلة
-  void _reorder(Map<String, dynamic> d) {
-    final items = ((d['items'] as List?) ?? const [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
-    var added = 0;
-    var missing = 0;
-    for (final it in items) {
-      final name = '${it['name']}';
-      final qty = ((it['qty'] ?? 1) as num).toInt();
-      Product? match;
-      for (final p in products) {
-        if (p.name == name) {
-          match = p;
-          break;
-        }
-      }
-      if (match != null && match.inStock) {
-        cart.add(match, qty);
-        added++;
-      } else {
-        missing++;
-      }
-    }
-    final nav = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.clearSnackBars();
-    if (added == 0) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('منتجات هذا الطلب غير متوفرة حاليًا')),
-      );
-      return;
-    }
-    nav.popUntil((route) => route.isFirst);
-    tabIndex.value = 2;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          missing == 0
-              ? 'تمت إضافة منتجات الطلب إلى السلة'
-              : 'أُضيفت $added منتجات، و$missing غير متوفرة حاليًا',
-        ),
-      ),
-    );
   }
 
   Future<void> _contactShop() async {
@@ -479,8 +494,8 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
 
   Widget _timeline(String status, bool isDelivery) {
     if (status == 'cancelled') {
-      return Row(
-        children: const [
+      return const Row(
+        children: [
           Icon(Icons.cancel, color: Colors.red),
           SizedBox(width: 8),
           Expanded(
@@ -563,7 +578,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => _reorder(d),
+                        onPressed: () => _reorderItems(context, d),
                         icon: const Icon(Icons.replay),
                         label: const Text('أعد الطلب'),
                       ),
@@ -630,7 +645,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         Row(
           children: [
             const Expanded(child: Text('المجموع الفرعي')),
-            Text(dzd((d['subtotal'] as num).toInt())),
+            Text(dzd(((d['subtotal'] ?? 0) as num).toInt())),
           ],
         ),
         if (discount > 0)
@@ -640,11 +655,14 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'الخصم (${d['discount_code']})',
+                    'الخصم (${d['discount_code'] ?? ''})',
                     style: const TextStyle(color: Color(0xFF2E7D32)),
                   ),
                 ),
-                Text('-${dzd(discount)}', style: const TextStyle(color: Color(0xFF2E7D32))),
+                Text(
+                  '-${dzd(discount)}',
+                  style: const TextStyle(color: Color(0xFF2E7D32)),
+                ),
               ],
             ),
           ),
@@ -654,7 +672,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
             child: Row(
               children: [
                 const Expanded(child: Text('رسوم التوصيل')),
-                Text(dzd((d['delivery_fee'] as num).toInt())),
+                Text(dzd(((d['delivery_fee'] ?? 0) as num).toInt())),
               ],
             ),
           ),
@@ -665,7 +683,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
               child: Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             Text(
-              dzd((d['total'] as num).toInt()),
+              dzd(((d['total'] ?? 0) as num).toInt()),
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 18,
