@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'main.dart';
 
@@ -390,9 +389,12 @@ Future<void> exportRecipeToExcelCsv(BuildContext context, SavedRecipe r) async {
   }
 
   final fileName = 'وصفة_${r.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.csv';
-  await Share.shareXFiles(
-    [XFile.fromData(Uint8List.fromList(buf.toString().codeUnits), mimeType: 'text/csv', name: fileName)],
-    text: 'ملف تكاليف وصفة ${r.name} (Excel CSV)',
+  await Clipboard.setData(ClipboardData(text: buf.toString()));
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text('تم نسخ بيانات Excel ($fileName) للحافظة — الصقها مباشرة في Excel أو جدول البيانات.'),
+    ),
   );
 }
 
