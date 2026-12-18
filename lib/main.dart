@@ -580,9 +580,20 @@ Future<Map<String, dynamic>?> placeOrder({
 //  دوال مساعدة
 // ============================================================
 String dzd(int value) {
-  // بدون فاصل آلاف: المسافة داخل الأرقام تقلب ترتيبها في الواجهات العربية (RTL)
-  // فيظهر 5600 مثلًا على شكل "600 5".
-  return '$value د.ج';
+  final formatted = value.toString().replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (Match m) => '${m[1]},',
+      );
+  return '\u200E$formatted\u200E د.ج';
+}
+
+/// تصحيح صيغة العدد في السلة (قطعة واحدة / قطعتان / 4 قطع)
+String formatCartCount(int count) {
+  if (count == 0) return 'السلة فارغة';
+  if (count == 1) return 'قطعة واحدة';
+  if (count == 2) return 'قطعتان';
+  if (count >= 3 && count <= 10) return '$count قطع';
+  return '$count قطعة';
 }
 
 Future<bool> openWhatsApp(ScaffoldMessengerState messenger, String message) async {
@@ -1363,7 +1374,7 @@ class CartScreen extends StatelessWidget {
               child: Row(
                 children: [
                   Text(
-                    '${cart.count} منتج',
+                    formatCartCount(cart.count),
                     style: const TextStyle(color: kMuted, fontWeight: FontWeight.w600),
                   ),
                   const Spacer(),
@@ -1824,9 +1835,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
                       const Spacer(),
                       Text(
-                        dzd(payableSubtotal + _fee),
+                        (_isDelivery && _needsZone && _wilaya == null)
+                            ? '${dzd(payableSubtotal)} + التوصيل'
+                            : dzd(payableSubtotal + _fee),
                         style: const TextStyle(
-                          fontSize: 18,
+                          fontSize: 17,
                           fontWeight: FontWeight.bold,
                           color: kPrimary,
                         ),
@@ -1923,15 +1936,22 @@ class _ProductGalleryState extends State<ProductGallery> {
 class _OffersSection extends StatelessWidget {
   const _OffersSection();
 
-  String _text(Map<String, dynamic> o) {
-    final v = (o['value'] as num).toInt();
-    final off = o['type'] == 'percent' ? '$v%' : dzd(v);
-    var t = 'خصم $off بالكود ${o['code']}';
+  String _codeSubtitle(Map<String, dynamic> o) {
+    final code = '${o['code']}';
+    var t = 'استخدم الكود: \u200E$code\u200E';
     final ends = DateTime.tryParse('${o['ends_at'] ?? ''}')?.toLocal();
     if (ends != null) {
       t += '  (حتى \u200E${ends.year}/${ends.month}/${ends.day}\u200E)';
     }
     return t;
+  }
+
+  String _offerTitle(Map<String, dynamic> o) {
+    final customTitle = '${o['title'] ?? ''}'.trim();
+    if (customTitle.isNotEmpty) return customTitle;
+    final v = (o['value'] as num).toInt();
+    final off = o['type'] == 'percent' ? '$v%' : dzd(v);
+    return 'استفد من خصم $off الآن!';
   }
 
   @override
@@ -1955,18 +1975,36 @@ class _OffersSection extends StatelessWidget {
                 child: ListTile(
                   leading: const Text('🎉', style: TextStyle(fontSize: 28)),
                   title: Text(
-                    ('${o['title'] ?? ''}').isEmpty ? 'عرض خاص' : '${o['title']}',
+                    _offerTitle(o),
                     style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
                   ),
-                  subtitle: Text(_text(o)),
-                  trailing: TextButton(
+                  subtitle: Text(_codeSubtitle(o)),
+                  trailing: OutlinedButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: '${o['code']}'));
                       final m = ScaffoldMessenger.of(context);
                       m.clearSnackBars();
-                      m.showSnackBar(SnackBar(content: Text('تم نسخ الكود ${o['code']}')));
+                      m.showSnackBar(
+                        SnackBar(
+                          content: Text('تم نسخ الكود ${o['code']} بنجاح'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
                     },
-                    child: const Text('نسخ'),
+                    icon: const Icon(Icons.copy, size: 15, color: kPrimary),
+                    label: const Text(
+                      'نسخ',
+                      style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: kPrimary, width: 1.2),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
                 ),
               ),
