@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
+import 'extras.dart';
 import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
@@ -495,8 +496,16 @@ Future<void> refreshData() async {
   try {
     final rows = await db.from('products').select().eq('is_active', true).order('id');
     productsNotifier.value = rows.map<Product>((m) => Product.fromMap(m)).toList();
-    final s = await db.from('settings').select().eq('key', 'delivery_fee').maybeSingle();
-    if (s != null) deliveryFee.value = int.tryParse('${s['value']}') ?? 0;
+    final sRows = await db.from('settings').select();
+    for (final s in List<Map<String, dynamic>>.from(sRows)) {
+      final k = '${s['key']}';
+      final v = '${s['value'] ?? ''}';
+      if (k == 'delivery_fee') deliveryFee.value = int.tryParse(v) ?? 0;
+      if (k == 'is_store_open') storeIsOpen.value = v.toLowerCase() != 'false';
+      if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
+      if (k == 'latest_version') latestAppVersion.value = v.trim();
+      if (k == 'apk_url') latestApkUrl.value = v.trim();
+    }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
   }
@@ -971,6 +980,33 @@ class HomeScreen extends StatelessWidget {
         child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        ValueListenableBuilder<bool>(
+          valueListenable: storeIsOpen,
+          builder: (context, open, _) {
+            if (open) return const SizedBox.shrink();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEBEE),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.store_mall_directory_outlined, color: Colors.red),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'نعتذر، المحل متوقف عن استقبال الطلبات مؤقتًا وسنعود قريبًا.',
+                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
         // البانر (من لوحة الإدارة، أو الافتراضي)
         const _HeroBanners(),
         const SizedBox(height: 22),
@@ -1021,6 +1057,41 @@ class HomeScreen extends StatelessWidget {
         const SizedBox(height: 22),
 
         const FavoritesSection(),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.calculate_outlined, color: kPrimary),
+                label: const Text('حاسبة المناسبات'),
+                backgroundColor: Colors.white,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const EventCalculatorScreen()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.inventory_2_outlined, color: kPrimary),
+                label: const Text('علبة مشكلة'),
+                backgroundColor: Colors.white,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BoxMixScreen()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.auto_awesome, color: kPrimary),
+                label: const Text('المساعد الذكي'),
+                backgroundColor: Colors.white,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const SweetAssistantScreen()),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
         const _OffersSection(),
 
         // منتجات مميزة
@@ -1585,6 +1656,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
 
   Future<void> _submit() async {
+    if (!storeIsOpen.value) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('عذرًا، المحل متوقف عن استقبال الطلبات مؤقتًا.')),
+      );
+      return;
+    }
+    if (_isDelivery && minDeliveryAmount.value > 0 && payableSubtotal < minDeliveryAmount.value) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('الحد الأدنى للتوصيل هو ${dzd(minDeliveryAmount.value)}. يمكنك اختيار الاستلام من المحل أو إضافة منتجات أخرى.'),
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
