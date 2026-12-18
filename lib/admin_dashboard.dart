@@ -595,10 +595,39 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                                     ],
                                   ),
                                   subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '\u200E${r['code']}\u200E · ${dzd((r['total'] as num).toInt())}'
-                                      '\n${_fmt(r['created_at'] as String?)}',
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              '\u200E${r['code']}\u200E',
+                                              style: const TextStyle(fontSize: 12, color: kMuted),
+                                            ),
+                                            const Text(' · '),
+                                            Text(
+                                              dzd((r['total'] as num).toInt()),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: kPrimary,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.access_time, size: 12, color: kMuted),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              _fmt(r['created_at'] as String?),
+                                              style: const TextStyle(fontSize: 11, color: kMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   isThreeLine: true,
