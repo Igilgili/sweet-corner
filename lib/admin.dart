@@ -1087,13 +1087,36 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late String _status;
+  late final TextEditingController _adminNotes;
   bool _busy = false;
+  bool _notesBusy = false;
   bool _invoiceBusy = false;
 
   @override
   void initState() {
     super.initState();
     _status = (widget.row['status'] ?? 'new') as String;
+    _adminNotes = TextEditingController(text: '${widget.row['admin_notes'] ?? ''}');
+  }
+
+  @override
+  void dispose() {
+    _adminNotes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAdminNotes() async {
+    if (_notesBusy) return;
+    setState(() => _notesBusy = true);
+    final text = _adminNotes.text.trim();
+    try {
+      await db.from('orders').update({'admin_notes': text}).eq('id', widget.row['id']);
+      widget.row['admin_notes'] = text;
+      if (mounted) _toast(context, 'تم حفظ الملاحظة الداخلية');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تأكد من تنفيذ أمر SQL لإضافة عمود admin_notes.');
+    }
+    if (mounted) setState(() => _notesBusy = false);
   }
 
   Future<void> _setStatus(String s) async {
@@ -1252,6 +1275,45 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               const SizedBox(height: 4),
               Text('ملاحظات: $notes'),
             ],
+          ]),
+          _card([
+            const Row(
+              children: [
+                Icon(Icons.lock_outline, size: 16, color: kPrimary),
+                SizedBox(width: 6),
+                Text('ملاحظة داخلية (تظهر لك فقط)', style: TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _adminNotes,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'مثال: دفع 1000 د.ج عربون، أو الزبون سيستلم مع أخيه...',
+                isDense: true,
+                filled: true,
+                fillColor: kCream,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton.tonalIcon(
+                onPressed: _notesBusy ? null : _saveAdminNotes,
+                icon: _notesBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('حفظ الملاحظة'),
+              ),
+            ),
           ]),
           _card([
             const Text('المنتجات', style: TextStyle(fontWeight: FontWeight.bold)),
