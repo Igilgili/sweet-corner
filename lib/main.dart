@@ -301,6 +301,10 @@ final Cart cart = Cart();
 // ============================================================
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
+final ValueNotifier<bool> storeIsOpen = ValueNotifier<bool>(true);
+final ValueNotifier<int> minDeliveryAmount = ValueNotifier<int>(0);
+final ValueNotifier<String> latestAppVersion = ValueNotifier<String>('');
+final ValueNotifier<String> latestApkUrl = ValueNotifier<String>('');
 
 // ---------- مناطق التوصيل (الولايات والبلديات) ----------
 class Wilaya {
@@ -490,8 +494,16 @@ Future<void> refreshData() async {
   try {
     final rows = await db.from('products').select().eq('is_active', true).order('id');
     productsNotifier.value = rows.map<Product>((m) => Product.fromMap(m)).toList();
-    final s = await db.from('settings').select().eq('key', 'delivery_fee').maybeSingle();
-    if (s != null) deliveryFee.value = int.tryParse('${s['value']}') ?? 0;
+    final sRows = await db.from('settings').select();
+    for (final s in List<Map<String, dynamic>>.from(sRows)) {
+      final k = '${s['key']}';
+      final v = '${s['value'] ?? ''}';
+      if (k == 'delivery_fee') deliveryFee.value = int.tryParse(v) ?? 0;
+      if (k == 'is_store_open') storeIsOpen.value = v.toLowerCase() != 'false';
+      if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
+      if (k == 'latest_version') latestAppVersion.value = v.trim();
+      if (k == 'apk_url') latestApkUrl.value = v.trim();
+    }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
   }
@@ -966,6 +978,33 @@ class HomeScreen extends StatelessWidget {
         child: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        ValueListenableBuilder<bool>(
+          valueListenable: storeIsOpen,
+          builder: (context, open, _) {
+            if (open) return const SizedBox.shrink();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEBEE),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.store_mall_directory_outlined, color: Colors.red),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'نعتذر، المحل متوقف عن استقبال الطلبات مؤقتًا وسنعود قريبًا.',
+                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
         // البانر (من لوحة الإدارة، أو الافتراضي)
         const _HeroBanners(),
         const SizedBox(height: 22),
@@ -1547,6 +1586,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _sending = false;
   int? _wilaya;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
+  DateTime? _selectedDate;
+  String _selectedSlot = 'صباحًا';
 
   bool get _isDelivery => _method == DeliveryMethod.delivery;
   bool get _needsZone => wilayasNotifier.value.isNotEmpty;
@@ -1580,6 +1621,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
 
   Future<void> _submit() async {
+    if (!storeIsOpen.value) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('عذرًا، المحل متوقف عن استقبال الطلبات مؤقتًا.')),
+      );
+      return;
+    }
+    if (_isDelivery && minDeliveryAmount.value > 0 && payableSubtotal < minDeliveryAmount.value) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('الحد الأدنى للتوصيل هو ${dzd(minDeliveryAmount.value)}. يمكنك اختيار الاستلام من المحل أو إضافة منتجات أخرى.'),
+        ),
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -1597,7 +1652,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     final address = _address.text.trim();
-    final notes = _notes.text.trim();
+    final baseNotes = _notes.text.trim();
+    final dateNote = _selectedDate == null
+        ? ''
+        : 'موعد الاستلام المفضّل: ${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day} ($_selectedSlot)';
+    final notes = [dateNote, baseNotes].where((e) => e.isNotEmpty).join(' | ');
     var fullAddress = address;
     if (_isDelivery && _needsZone) {
       final parts = <String>['ولاية ${wilayaName(_wilaya) ?? ''}'];
@@ -1775,6 +1834,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('موعد الاستلام المفضّل (اختياري)', style: TextStyle(fontWeight: FontWeight.bold, color: kBrown)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final now = DateTime.now();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _selectedDate ?? now,
+                              firstDate: now,
+                              lastDate: now.add(const Duration(days: 60)),
+                            );
+                            if (picked != null) setState(() => _selectedDate = picked);
+                          },
+                          icon: const Icon(Icons.event, size: 18),
+                          label: Text(
+                            _selectedDate == null
+                                ? 'اختر اليوم'
+                                : '\u200E${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day}\u200E',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      DropdownButton<String>(
+                        value: _selectedSlot,
+                        underline: const SizedBox.shrink(),
+                        items: const [
+                          DropdownMenuItem(value: 'صباحًا', child: Text('صباحًا')),
+                          DropdownMenuItem(value: 'مساءً', child: Text('مساءً')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedSlot = v);
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _notes,
               maxLines: 3,
@@ -2050,7 +2161,7 @@ class _DiscountBoxState extends State<_DiscountBox> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'الكود ${discount.code}: -${dzd(discount.amount)}',
+                    'مبروك! وفّرت ${dzd(discount.amount)} بالكود ${discount.code}',
                     style: const TextStyle(
                       color: Color(0xFF2E7D32),
                       fontWeight: FontWeight.bold,
