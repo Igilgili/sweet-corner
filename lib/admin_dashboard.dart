@@ -299,6 +299,43 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: storeIsOpen,
+              builder: (context, isOpen, _) => Card(
+                elevation: 0,
+                color: isOpen ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                margin: const EdgeInsets.only(bottom: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: SwitchListTile(
+                  title: Text(
+                    isOpen ? 'المحل يستقبل الطلبات' : 'استقبال الطلبات متوقف مؤقتًا',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isOpen ? const Color(0xFF2E7D32) : Colors.red,
+                    ),
+                  ),
+                  subtitle: Text(
+                    isOpen
+                        ? 'اضغط للإيقاف المؤقت عند الانشغال أو انتهاء الكمية'
+                        : 'يظهر تنبيه للزبائن بعدم استقبال الطلبات حاليًا',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: isOpen,
+                  onChanged: (v) async {
+                    try {
+                      await db.from('settings').upsert({
+                        'key': 'is_store_open',
+                        'value': v ? 'true' : 'false',
+                      });
+                      storeIsOpen.value = v;
+                      if (mounted) _toast(context, v ? 'تم فتح استقبال الطلبات' : 'تم إيقاف استقبال الطلبات مؤقتًا');
+                    } catch (_) {
+                      if (mounted) _toast(context, 'تعذّر تحديث حالة المحل');
+                    }
+                  },
+                ),
+              ),
+            ),
             if (s == null && _loading)
               const Padding(
                 padding: EdgeInsets.all(24),
