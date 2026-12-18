@@ -4,6 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 
+// رقم الإصدار الحالي للتطبيق (لمقارنته بالتحديثات المتوفرة)
+const String kAppVersion = '1.0.0';
+
 // ============================================================
 //  extras.dart — إضافات متقدمة لتطبيق ركن الحلويات (sweet_corner)
 //  1) نافذة التحديث التلقائي للتطبيق (AppUpdateChecker)
