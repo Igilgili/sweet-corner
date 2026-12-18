@@ -9,14 +9,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'admin.dart';
 import 'live.dart';
 import 'reviews.dart';
-import 'extras.dart';
 import 'tracking.dart';
 
 // ============================================================
-//  الإعدادات: عدّل هذه القيم فقط
+// الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
-const String kAppVersion = '1.0.0';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -39,267 +37,267 @@ final ValueNotifier<int> tabIndex = ValueNotifier<int>(0);
 final ValueNotifier<String> categoryFilter = ValueNotifier<String>('الكل');
 
 // ============================================================
-//  النماذج والبيانات
+// النماذج والبيانات
 // ============================================================
 class Category {
-  final String name;
-  final String emoji;
-  const Category(this.name, this.emoji);
+ final String name;
+ final String emoji;
+ const Category(this.name, this.emoji);
 
-  factory Category.fromMap(Map<String, dynamic> m) =>
-      Category(m['name'] as String, (m['emoji'] ?? '🍰') as String);
+ factory Category.fromMap(Map<String, dynamic> m) =>
+ Category(m['name'] as String, (m['emoji'] ?? '🍰') as String);
 }
 
 /// الأقسام الافتراضية: تُستعمل فقط إن تعذّر تحميل الأقسام من قاعدة البيانات
 const List<Category> _defaultCategories = [
-  Category('تقليدية', '🍪'),
-  Category('عصرية', '🍰'),
-  Category('كيك وتارت', '🎂'),
-  Category('مناسبات', '🎁'),
-  Category('مرطبات', '🧃'),
+ Category('تقليدية', '🍪'),
+ Category('عصرية', '🍰'),
+ Category('كيك وتارت', '🎂'),
+ Category('مناسبات', '🎁'),
+ Category('مرطبات', '🧃'),
 ];
 
 final ValueNotifier<List<Category>> categoriesNotifier =
-    ValueNotifier<List<Category>>(_defaultCategories);
+ ValueNotifier<List<Category>>(_defaultCategories);
 List<Category> get categories => categoriesNotifier.value;
 
 class Product {
-  final int id;
-  final String name;
-  final String category;
-  final String desc;
-  final int price; // بالدينار الجزائري
-  final String unit;
-  final String emoji;
-  final Color color;
-  final String? image; // الصورة الرئيسية (رابط أو مسار assets)
-  final List<String> images; // كل الصور (حتى 5)
-  final bool inStock; // false = نفدت الكمية
+ final int id;
+ final String name;
+ final String category;
+ final String desc;
+ final int price; // بالدينار الجزائري
+ final String unit;
+ final String emoji;
+ final Color color;
+ final String? image; // الصورة الرئيسية (رابط أو مسار assets)
+ final List<String> images; // كل الصور (حتى 5)
+ final bool inStock; // false = نفدت الكمية
 
-  const Product({
-    required this.id,
-    required this.name,
-    required this.category,
-    required this.desc,
-    required this.price,
-    required this.unit,
-    required this.emoji,
-    required this.color,
-    this.image,
-    this.images = const [],
-    this.inStock = true,
-  });
+ const Product({
+ required this.id,
+ required this.name,
+ required this.category,
+ required this.desc,
+ required this.price,
+ required this.unit,
+ required this.emoji,
+ required this.color,
+ this.image,
+ this.images = const [],
+ this.inStock = true,
+ });
 
-  factory Product.fromMap(Map<String, dynamic> m) {
-    final images = (m['images'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
-    return Product(
-      id: (m['id'] as num).toInt(),
-      name: m['name'] as String,
-      category: m['category'] as String,
-      desc: (m['description'] ?? '') as String,
-      price: (m['price'] as num).toInt(),
-      unit: (m['unit'] ?? '') as String,
-      emoji: (m['emoji'] ?? '🍰') as String,
-      color: _hexToColor(m['color'] as String?),
-      image: images.isNotEmpty ? images.first : null,
-      images: images,
-      inStock: m['in_stock'] != false,
-    );
-  }
+ factory Product.fromMap(Map<String, dynamic> m) {
+ final images = (m['images'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+ return Product(
+ id: (m['id'] as num).toInt(),
+ name: m['name'] as String,
+ category: m['category'] as String,
+ desc: (m['description'] ?? '') as String,
+ price: (m['price'] as num).toInt(),
+ unit: (m['unit'] ?? '') as String,
+ emoji: (m['emoji'] ?? '🍰') as String,
+ color: _hexToColor(m['color'] as String?),
+ image: images.isNotEmpty ? images.first : null,
+ images: images,
+ inStock: m['in_stock'] != false,
+ );
+ }
 }
 
 Color _hexToColor(String? hex) {
-  final h = (hex ?? '').replaceAll('#', '');
-  final v = int.tryParse(h.length == 6 ? 'FF$h' : h, radix: 16);
-  return Color(v ?? 0xFFFFE0B2);
+ final h = (hex ?? '').replaceAll('#', '');
+ final v = int.tryParse(h.length == 6 ? 'FF$h' : h, radix: 16);
+ return Color(v ?? 0xFFFFE0B2);
 }
 
 /// بيانات تجريبية تُعرض فقط إن تعذّر الاتصال بقاعدة البيانات
 const List<Product> _demoProducts = [
-  Product(
-    id: 1,
-    name: 'قلب اللوز',
-    category: 'تقليدية',
-    desc: 'حلوى جزائرية أصيلة من السميد واللوز المطحون، معطّرة بماء الزهر ومغطاة بالسكر الناعم.',
-    price: 2400,
-    unit: 'للكيلو',
-    emoji: '🍪',
-    color: Color(0xFFFFE0B2),
-    image: 'assets/images/qalb_louz.jpg',
-  ),
-  Product(
-    id: 2,
-    name: 'بقلاوة',
-    category: 'تقليدية',
-    desc: 'طبقات رقيقة من العجين المقرمش محشوة بالمكسرات ومسقية بالعسل.',
-    price: 2800,
-    unit: 'للكيلو',
-    emoji: '🥮',
-    color: Color(0xFFFFECB3),
-    image: 'assets/images/baklawa.jpg',
-  ),
-  Product(
-    id: 3,
-    name: 'مقروط اللوز',
-    category: 'تقليدية',
-    desc: 'مقروط مقلي محشو بعجينة اللوز ومغموس في العسل، من أشهر حلويات الأعياد.',
-    price: 2200,
-    unit: 'للكيلو',
-    emoji: '🍯',
-    color: Color(0xFFFFE082),
-    image: 'assets/images/makroud.jpg',
-  ),
-  Product(
-    id: 4,
-    name: 'غريبة بالجوز',
-    category: 'تقليدية',
-    desc: 'غريبة هشّة تذوب في الفم بحشوة الجوز، تُقدَّم مع الشاي والقهوة.',
-    price: 2000,
-    unit: 'للكيلو',
-    emoji: '🍪',
-    color: Color(0xFFD7CCC8),
-    image: 'assets/images/ghribia.jpg',
-  ),
-  Product(
-    id: 5,
-    name: 'ماكرون',
-    category: 'عصرية',
-    desc: 'ماكرون فرنسي بنكهات متنوعة: فانيليا، فراولة، شوكولاتة وفستق.',
-    price: 150,
-    unit: 'للقطعة',
-    emoji: '🍬',
-    color: Color(0xFFF8BBD0),
-    image: 'assets/images/macaron.jpg',
-  ),
-  Product(
-    id: 6,
-    name: 'ميلفاي',
-    category: 'عصرية',
-    desc: 'طبقات من العجين المقرمش مع كريمة الفانيليا الغنية.',
-    price: 300,
-    unit: 'للقطعة',
-    emoji: '🍰',
-    color: Color(0xFFFFF3E0),
-    image: 'assets/images/mille_feuille.jpg',
-  ),
-  Product(
-    id: 7,
-    name: 'تارت الفواكه',
-    category: 'كيك وتارت',
-    desc: 'قاعدة زبدة مقرمشة بكريمة الباتيسير وفواكه موسمية طازجة.',
-    price: 450,
-    unit: 'للقطعة',
-    emoji: '🥧',
-    color: Color(0xFFFFCCBC),
-    image: 'assets/images/fruit_tart.jpg',
-  ),
-  Product(
-    id: 8,
-    name: 'كيكة الشوكولاتة',
-    category: 'كيك وتارت',
-    desc: 'كيكة شوكولاتة غنية بطبقات الكريمة، مناسبة لأعياد الميلاد (حوالي 8 أشخاص).',
-    price: 3500,
-    unit: 'للكيكة',
-    emoji: '🎂',
-    color: Color(0xFFBCAAA4),
-    image: 'assets/images/chocolate_cake.jpg',
-  ),
-  Product(
-    id: 9,
-    name: 'علبة حلويات الأعراس',
-    category: 'مناسبات',
-    desc: 'علبة فاخرة تجمع تشكيلة من الحلويات التقليدية والعصرية للأعراس والمناسبات.',
-    price: 4500,
-    unit: 'للعلبة',
-    emoji: '🎁',
-    color: Color(0xFFE1BEE7),
-    image: 'assets/images/wedding_box.jpg',
-  ),
-  Product(
-    id: 10,
-    name: 'عصير طبيعي',
-    category: 'مرطبات',
-    desc: 'عصير فواكه طازج بدون إضافات، حسب فاكهة اليوم.',
-    price: 400,
-    unit: 'للكأس',
-    emoji: '🧃',
-    color: Color(0xFFC8E6C9),
-    image: 'assets/images/juice.jpg',
-  ),
-  Product(
-    id: 11,
-    name: 'ميلك شيك',
-    category: 'مرطبات',
-    desc: 'ميلك شيك كثيف بنكهات الفانيليا والشوكولاتة والفراولة.',
-    price: 500,
-    unit: 'للكأس',
-    emoji: '🥤',
-    color: Color(0xFFB3E5FC),
-    image: 'assets/images/milkshake.jpg',
-  ),
+ Product(
+ id: 1,
+ name: 'قلب اللوز',
+ category: 'تقليدية',
+ desc: 'حلوى جزائرية أصيلة من السميد واللوز المطحون، معطّرة بماء الزهر ومغطاة بالسكر الناعم.',
+ price: 2400,
+ unit: 'للكيلو',
+ emoji: '🍪',
+ color: Color(0xFFFFE0B2),
+ image: 'assets/images/qalb_louz.jpg',
+ ),
+ Product(
+ id: 2,
+ name: 'بقلاوة',
+ category: 'تقليدية',
+ desc: 'طبقات رقيقة من العجين المقرمش محشوة بالمكسرات ومسقية بالعسل.',
+ price: 2800,
+ unit: 'للكيلو',
+ emoji: '🥮',
+ color: Color(0xFFFFECB3),
+ image: 'assets/images/baklawa.jpg',
+ ),
+ Product(
+ id: 3,
+ name: 'مقروط اللوز',
+ category: 'تقليدية',
+ desc: 'مقروط مقلي محشو بعجينة اللوز ومغموس في العسل، من أشهر حلويات الأعياد.',
+ price: 2200,
+ unit: 'للكيلو',
+ emoji: '🍯',
+ color: Color(0xFFFFE082),
+ image: 'assets/images/makroud.jpg',
+ ),
+ Product(
+ id: 4,
+ name: 'غريبة بالجوز',
+ category: 'تقليدية',
+ desc: 'غريبة هشّة تذوب في الفم بحشوة الجوز، تُقدَّم مع الشاي والقهوة.',
+ price: 2000,
+ unit: 'للكيلو',
+ emoji: '🍪',
+ color: Color(0xFFD7CCC8),
+ image: 'assets/images/ghribia.jpg',
+ ),
+ Product(
+ id: 5,
+ name: 'ماكرون',
+ category: 'عصرية',
+ desc: 'ماكرون فرنسي بنكهات متنوعة: فانيليا، فراولة، شوكولاتة وفستق.',
+ price: 150,
+ unit: 'للقطعة',
+ emoji: '🍬',
+ color: Color(0xFFF8BBD0),
+ image: 'assets/images/macaron.jpg',
+ ),
+ Product(
+ id: 6,
+ name: 'ميلفاي',
+ category: 'عصرية',
+ desc: 'طبقات من العجين المقرمش مع كريمة الفانيليا الغنية.',
+ price: 300,
+ unit: 'للقطعة',
+ emoji: '🍰',
+ color: Color(0xFFFFF3E0),
+ image: 'assets/images/mille_feuille.jpg',
+ ),
+ Product(
+ id: 7,
+ name: 'تارت الفواكه',
+ category: 'كيك وتارت',
+ desc: 'قاعدة زبدة مقرمشة بكريمة الباتيسير وفواكه موسمية طازجة.',
+ price: 450,
+ unit: 'للقطعة',
+ emoji: '🥧',
+ color: Color(0xFFFFCCBC),
+ image: 'assets/images/fruit_tart.jpg',
+ ),
+ Product(
+ id: 8,
+ name: 'كيكة الشوكولاتة',
+ category: 'كيك وتارت',
+ desc: 'كيكة شوكولاتة غنية بطبقات الكريمة، مناسبة لأعياد الميلاد (حوالي 8 أشخاص).',
+ price: 3500,
+ unit: 'للكيكة',
+ emoji: '🎂',
+ color: Color(0xFFBCAAA4),
+ image: 'assets/images/chocolate_cake.jpg',
+ ),
+ Product(
+ id: 9,
+ name: 'علبة حلويات الأعراس',
+ category: 'مناسبات',
+ desc: 'علبة فاخرة تجمع تشكيلة من الحلويات التقليدية والعصرية للأعراس والمناسبات.',
+ price: 4500,
+ unit: 'للعلبة',
+ emoji: '🎁',
+ color: Color(0xFFE1BEE7),
+ image: 'assets/images/wedding_box.jpg',
+ ),
+ Product(
+ id: 10,
+ name: 'عصير طبيعي',
+ category: 'مرطبات',
+ desc: 'عصير فواكه طازج بدون إضافات، حسب فاكهة اليوم.',
+ price: 400,
+ unit: 'للكأس',
+ emoji: '🧃',
+ color: Color(0xFFC8E6C9),
+ image: 'assets/images/juice.jpg',
+ ),
+ Product(
+ id: 11,
+ name: 'ميلك شيك',
+ category: 'مرطبات',
+ desc: 'ميلك شيك كثيف بنكهات الفانيليا والشوكولاتة والفراولة.',
+ price: 500,
+ unit: 'للكأس',
+ emoji: '🥤',
+ color: Color(0xFFB3E5FC),
+ image: 'assets/images/milkshake.jpg',
+ ),
 ];
 
 final ValueNotifier<List<Product>> productsNotifier =
-    ValueNotifier<List<Product>>(_demoProducts);
+ ValueNotifier<List<Product>>(_demoProducts);
 List<Product> get products => productsNotifier.value;
 
 // ============================================================
-//  السلة
+// السلة
 // ============================================================
 class CartLine {
-  final Product product;
-  final int qty;
-  const CartLine(this.product, this.qty);
-  int get total => product.price * qty;
+ final Product product;
+ final int qty;
+ const CartLine(this.product, this.qty);
+ int get total => product.price * qty;
 }
 
 class Cart extends ChangeNotifier {
-  final Map<int, Product> _products = {};
-  final Map<int, int> _items = {};
+ final Map<int, Product> _products = {};
+ final Map<int, int> _items = {};
 
-  bool get isEmpty => _items.isEmpty;
+ bool get isEmpty => _items.isEmpty;
 
-  int get count => _items.values.fold<int>(0, (a, b) => a + b);
+ int get count => _items.values.fold<int>(0, (a, b) => a + b);
 
-  List<CartLine> get lines =>
-      _items.entries.map((e) => CartLine(_products[e.key]!, e.value)).toList();
+ List<CartLine> get lines =>
+ _items.entries.map((e) => CartLine(_products[e.key]!, e.value)).toList();
 
-  int get total => lines.fold<int>(0, (sum, l) => sum + l.total);
+ int get total => lines.fold<int>(0, (sum, l) => sum + l.total);
 
-  void add(Product p, [int qty = 1]) {
-    _products[p.id] = p;
-    _items[p.id] = (_items[p.id] ?? 0) + qty;
-    notifyListeners();
-  }
+ void add(Product p, [int qty = 1]) {
+ _products[p.id] = p;
+ _items[p.id] = (_items[p.id] ?? 0) + qty;
+ notifyListeners();
+ }
 
-  void decrease(Product p) {
-    final q = (_items[p.id] ?? 0) - 1;
-    if (q <= 0) {
-      _items.remove(p.id);
-      _products.remove(p.id);
-    } else {
-      _items[p.id] = q;
-    }
-    notifyListeners();
-  }
+ void decrease(Product p) {
+ final q = (_items[p.id] ?? 0) - 1;
+ if (q <= 0) {
+ _items.remove(p.id);
+ _products.remove(p.id);
+ } else {
+ _items[p.id] = q;
+ }
+ notifyListeners();
+ }
 
-  void remove(Product p) {
-    _items.remove(p.id);
-    _products.remove(p.id);
-    notifyListeners();
-  }
+ void remove(Product p) {
+ _items.remove(p.id);
+ _products.remove(p.id);
+ notifyListeners();
+ }
 
-  void clear() {
-    _items.clear();
-    _products.clear();
-    notifyListeners();
-  }
+ void clear() {
+ _items.clear();
+ _products.clear();
+ notifyListeners();
+ }
 }
 
 final Cart cart = Cart();
 
 // ============================================================
-//  قاعدة البيانات (Supabase)
+// قاعدة البيانات (Supabase)
 // ============================================================
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
@@ -310,167 +308,167 @@ final ValueNotifier<String> latestApkUrl = ValueNotifier<String>('');
 
 // ---------- مناطق التوصيل (الولايات والبلديات) ----------
 class Wilaya {
-  final int code;
-  final String name;
-  final int? fee; // null = السعر الافتراضي
-  const Wilaya(this.code, this.name, this.fee);
+ final int code;
+ final String name;
+ final int? fee; // null = السعر الافتراضي
+ const Wilaya(this.code, this.name, this.fee);
 
-  factory Wilaya.fromMap(Map<String, dynamic> m) =>
-      Wilaya((m['code'] as num).toInt(), m['name'] as String, (m['fee'] as num?)?.toInt());
+ factory Wilaya.fromMap(Map<String, dynamic> m) =>
+ Wilaya((m['code'] as num).toInt(), m['name'] as String, (m['fee'] as num?)?.toInt());
 }
 
 class Commune {
-  final int id;
-  final int wilayaCode;
-  final String name;
-  final int? fee; // null = سعر الولاية
-  const Commune(this.id, this.wilayaCode, this.name, this.fee);
+ final int id;
+ final int wilayaCode;
+ final String name;
+ final int? fee; // null = سعر الولاية
+ const Commune(this.id, this.wilayaCode, this.name, this.fee);
 
-  factory Commune.fromMap(Map<String, dynamic> m) => Commune(
-        (m['id'] as num).toInt(),
-        (m['wilaya_code'] as num).toInt(),
-        m['name'] as String,
-        (m['fee'] as num?)?.toInt(),
-      );
+ factory Commune.fromMap(Map<String, dynamic> m) => Commune(
+ (m['id'] as num).toInt(),
+ (m['wilaya_code'] as num).toInt(),
+ m['name'] as String,
+ (m['fee'] as num?)?.toInt(),
+ );
 }
 
 final ValueNotifier<List<Wilaya>> wilayasNotifier = ValueNotifier<List<Wilaya>>([]);
 final ValueNotifier<List<Commune>> communesNotifier = ValueNotifier<List<Commune>>([]);
 
 String? wilayaName(int? code) {
-  for (final w in wilayasNotifier.value) {
-    if (w.code == code) return w.name;
-  }
-  return null;
+ for (final w in wilayasNotifier.value) {
+ if (w.code == code) return w.name;
+ }
+ return null;
 }
 
 String? communeName(int? id) {
-  for (final c in communesNotifier.value) {
-    if (c.id == id) return c.name;
-  }
-  return null;
+ for (final c in communesNotifier.value) {
+ if (c.id == id) return c.name;
+ }
+ return null;
 }
 
 /// رسوم التوصيل: سعر البلدية، ثم سعر الولاية، ثم السعر الافتراضي.
 /// (للعرض فقط: الخادم يحسب السعر النهائي في place_order)
 int feeFor(int? wilayaCode, int? communeId) {
-  for (final c in communesNotifier.value) {
-    if (c.id == communeId && c.fee != null) return c.fee!;
-  }
-  for (final w in wilayasNotifier.value) {
-    if (w.code == wilayaCode && w.fee != null) return w.fee!;
-  }
-  return deliveryFee.value;
+ for (final c in communesNotifier.value) {
+ if (c.id == communeId && c.fee != null) return c.fee!;
+ }
+ for (final w in wilayasNotifier.value) {
+ if (w.code == wilayaCode && w.fee != null) return w.fee!;
+ }
+ return deliveryFee.value;
 }
 
 SupabaseClient get db => Supabase.instance.client;
 
 Future<void> initCloud() async {
-  try {
-    await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseAnonKey);
-    cloudReady = true;
-  } catch (_) {
-    cloudReady = false;
-  }
+ try {
+ await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseAnonKey);
+ cloudReady = true;
+ } catch (_) {
+ cloudReady = false;
+ }
 }
 
 // ---------- أكواد الخصم ----------
 final ValueNotifier<List<Map<String, dynamic>>> offersNotifier =
-    ValueNotifier<List<Map<String, dynamic>>>([]);
+ ValueNotifier<List<Map<String, dynamic>>>([]);
 
 // ---------- بانرات الصفحة الرئيسية ----------
 final ValueNotifier<List<Map<String, dynamic>>> bannersNotifier =
-    ValueNotifier<List<Map<String, dynamic>>>([]);
+ ValueNotifier<List<Map<String, dynamic>>>([]);
 
 const Map<String, List<Color>> kBannerThemes = {
-  'pink': [Color(0xFFC2185B), Color(0xFFFF7043)],
-  'purple': [Color(0xFF6A1B9A), Color(0xFFEC407A)],
-  'green': [Color(0xFF2E7D32), Color(0xFF9CCC65)],
-  'blue': [Color(0xFF1565C0), Color(0xFF4DD0E1)],
-  'brown': [Color(0xFF4E342E), Color(0xFFD7A86E)],
-  'gold': [Color(0xFFE65100), Color(0xFFFFB300)],
+ 'pink': [Color(0xFFC2185B), Color(0xFFFF7043)],
+ 'purple': [Color(0xFF6A1B9A), Color(0xFFEC407A)],
+ 'green': [Color(0xFF2E7D32), Color(0xFF9CCC65)],
+ 'blue': [Color(0xFF1565C0), Color(0xFF4DD0E1)],
+ 'brown': [Color(0xFF4E342E), Color(0xFFD7A86E)],
+ 'gold': [Color(0xFFE65100), Color(0xFFFFB300)],
 };
 
 class DiscountState extends ChangeNotifier {
-  String code = '';
-  int amount = 0;
-  String message = '';
-  bool loading = false;
+ String code = '';
+ int amount = 0;
+ String message = '';
+ bool loading = false;
 
-  bool get applied => code.isNotEmpty && amount > 0;
+ bool get applied => code.isNotEmpty && amount > 0;
 
-  List<Map<String, dynamic>> _payload() =>
-      cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList();
+ List<Map<String, dynamic>> _payload() =>
+ cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList();
 
-  Future<Map<String, dynamic>> _calc(String c) async {
-    final r = await db.rpc('calc_discount', params: {'p_code': c, 'p_items': _payload()});
-    return Map<String, dynamic>.from(r as Map);
-  }
+ Future<Map<String, dynamic>> _calc(String c) async {
+ final r = await db.rpc('calc_discount', params: {'p_code': c, 'p_items': _payload()});
+ return Map<String, dynamic>.from(r as Map);
+ }
 
-  Future<void> apply(String input) async {
-    final c = input.trim();
-    if (c.isEmpty) return;
-    if (cart.isEmpty) {
-      message = 'السلة فارغة';
-      notifyListeners();
-      return;
-    }
-    if (!cloudReady) {
-      message = 'تطبيق الخصم يحتاج اتصالًا بالإنترنت';
-      notifyListeners();
-      return;
-    }
-    loading = true;
-    message = '';
-    notifyListeners();
-    try {
-      final r = await _calc(c);
-      if (r['ok'] == true) {
-        code = c.toUpperCase();
-        amount = (r['amount'] as num).toInt();
-      } else {
-        code = '';
-        amount = 0;
-      }
-      message = (r['message'] ?? '') as String;
-    } catch (_) {
-      code = '';
-      amount = 0;
-      message = 'تعذّر التحقق من الكود. تحقق من الاتصال.';
-    }
-    loading = false;
-    notifyListeners();
-  }
+ Future<void> apply(String input) async {
+ final c = input.trim();
+ if (c.isEmpty) return;
+ if (cart.isEmpty) {
+ message = 'السلة فارغة';
+ notifyListeners();
+ return;
+ }
+ if (!cloudReady) {
+ message = 'تطبيق الخصم يحتاج اتصالًا بالإنترنت';
+ notifyListeners();
+ return;
+ }
+ loading = true;
+ message = '';
+ notifyListeners();
+ try {
+ final r = await _calc(c);
+ if (r['ok'] == true) {
+ code = c.toUpperCase();
+ amount = (r['amount'] as num).toInt();
+ } else {
+ code = '';
+ amount = 0;
+ }
+ message = (r['message'] ?? '') as String;
+ } catch (_) {
+ code = '';
+ amount = 0;
+ message = 'تعذّر التحقق من الكود. تحقق من الاتصال.';
+ }
+ loading = false;
+ notifyListeners();
+ }
 
-  /// إعادة حساب الخصم عند تغيّر محتوى السلة
-  Future<void> refresh() async {
-    if (code.isEmpty) return;
-    if (cart.isEmpty) {
-      clear();
-      return;
-    }
-    try {
-      final r = await _calc(code);
-      if (r['ok'] == true) {
-        amount = (r['amount'] as num).toInt();
-      } else {
-        code = '';
-        amount = 0;
-        message = (r['message'] ?? '') as String;
-      }
-    } catch (_) {
-      // نبقي على آخر قيمة محسوبة
-    }
-    notifyListeners();
-  }
+ /// إعادة حساب الخصم عند تغيّر محتوى السلة
+ Future<void> refresh() async {
+ if (code.isEmpty) return;
+ if (cart.isEmpty) {
+ clear();
+ return;
+ }
+ try {
+ final r = await _calc(code);
+ if (r['ok'] == true) {
+ amount = (r['amount'] as num).toInt();
+ } else {
+ code = '';
+ amount = 0;
+ message = (r['message'] ?? '') as String;
+ }
+ } catch (_) {
+ // نبقي على آخر قيمة محسوبة
+ }
+ notifyListeners();
+ }
 
-  void clear() {
-    code = '';
-    amount = 0;
-    message = '';
-    loading = false;
-    notifyListeners();
-  }
+ void clear() {
+ code = '';
+ amount = 0;
+ message = '';
+ loading = false;
+ notifyListeners();
+ }
 }
 
 final DiscountState discount = DiscountState();
@@ -479,1885 +477,1839 @@ final DiscountState discount = DiscountState();
 int get payableSubtotal => cart.total - (discount.applied ? discount.amount : 0);
 
 bool _offerIsLive(Map<String, dynamic> o) {
-  if (o['show_on_home'] != true || o['is_active'] != true) return false;
-  final now = DateTime.now();
-  final start = DateTime.tryParse('${o['starts_at'] ?? ''}');
-  final end = DateTime.tryParse('${o['ends_at'] ?? ''}');
-  if (start != null && start.isAfter(now)) return false;
-  if (end != null && end.isBefore(now)) return false;
-  final max = o['max_uses'];
-  if (max is num && ((o['used_count'] ?? 0) as num) >= max) return false;
-  return true;
+ if (o['show_on_home'] != true || o['is_active'] != true) return false;
+ final now = DateTime.now();
+ final start = DateTime.tryParse('${o['starts_at'] ?? ''}');
+ final end = DateTime.tryParse('${o['ends_at'] ?? ''}');
+ if (start != null && start.isAfter(now)) return false;
+ if (end != null && end.isBefore(now)) return false;
+ final max = o['max_uses'];
+ if (max is num && ((o['used_count'] ?? 0) as num) >= max) return false;
+ return true;
 }
 
 /// تحميل المنتجات وسعر التوصيل من قاعدة البيانات
 Future<void> refreshData() async {
-  if (!cloudReady) return;
-  try {
-    final rows = await db.from('products').select().eq('is_active', true).order('id');
-    productsNotifier.value = rows.map<Product>((m) => Product.fromMap(m)).toList();
-    final sRows = await db.from('settings').select();
-    for (final s in List<Map<String, dynamic>>.from(sRows)) {
-      final k = '${s['key']}';
-      final v = '${s['value'] ?? ''}';
-      if (k == 'delivery_fee') deliveryFee.value = int.tryParse(v) ?? 0;
-      if (k == 'is_store_open') storeIsOpen.value = v.toLowerCase() != 'false';
-      if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
-      if (k == 'latest_version') latestAppVersion.value = v.trim();
-      if (k == 'apk_url') latestApkUrl.value = v.trim();
-    }
-  } catch (_) {
-    // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
-  }
-  try {
-    final rows = await db
-        .from('categories')
-        .select()
-        .eq('is_active', true)
-        .order('sort_order')
-        .order('id');
-    categoriesNotifier.value =
-        List<Map<String, dynamic>>.from(rows).map(Category.fromMap).toList();
-  } catch (_) {
-    // نبقي على الأقسام الحالية إن لم يكن جدول الأقسام جاهزًا بعد
-  }
-  try {
-    final w = await db.from('delivery_wilayas').select().eq('is_active', true).order('code');
-    final c = await db.from('delivery_communes').select().eq('is_active', true).order('name');
-    wilayasNotifier.value =
-        List<Map<String, dynamic>>.from(w).map(Wilaya.fromMap).toList();
-    communesNotifier.value =
-        List<Map<String, dynamic>>.from(c).map(Commune.fromMap).toList();
-  } catch (_) {
-    // بلا مناطق إن لم يكن جدول التوصيل جاهزًا: يبقى السعر الواحد القديم
-  }
-  try {
-    final rows = await db.from('discounts').select().order('id');
-    offersNotifier.value =
-        List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
-  } catch (_) {
-    // لا عروض إن لم يكن جدول الخصومات جاهزًا بعد
-  }
-  try {
-    final rows = await db
-        .from('home_banners')
-        .select()
-        .eq('is_active', true)
-        .order('sort_order')
-        .order('id');
-    final now = DateTime.now();
-    bannersNotifier.value = List<Map<String, dynamic>>.from(rows).where((b) {
-      final st = DateTime.tryParse('${b['starts_at'] ?? ''}');
-      final en = DateTime.tryParse('${b['ends_at'] ?? ''}');
-      if (st != null && st.isAfter(now)) return false;
-      if (en != null && en.isBefore(now)) return false;
-      return true;
-    }).toList();
-  } catch (_) {
-    // بلا بانرات إن لم يكن الجدول جاهزًا: يظهر البانر الافتراضي
-  }
-  await loadRatings();
+ if (!cloudReady) return;
+ try {
+ final rows = await db.from('products').select().eq('is_active', true).order('id');
+ productsNotifier.value = rows.map<Product>((m) => Product.fromMap(m)).toList();
+ final sRows = await db.from('settings').select();
+ for (final s in List<Map<String, dynamic>>.from(sRows)) {
+ final k = '${s['key']}';
+ final v = '${s['value'] ?? ''}';
+ if (k == 'delivery_fee') deliveryFee.value = int.tryParse(v) ?? 0;
+ if (k == 'is_store_open') storeIsOpen.value = v.toLowerCase() != 'false';
+ if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
+ if (k == 'latest_version') latestAppVersion.value = v.trim();
+ if (k == 'apk_url') latestApkUrl.value = v.trim();
+ }
+ } catch (_) {
+ // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
+ }
+ try {
+ final rows = await db
+ .from('categories')
+ .select()
+ .eq('is_active', true)
+ .order('sort_order')
+ .order('id');
+ categoriesNotifier.value =
+ List<Map<String, dynamic>>.from(rows).map(Category.fromMap).toList();
+ } catch (_) {
+ // نبقي على الأقسام الحالية إن لم يكن جدول الأقسام جاهزًا بعد
+ }
+ try {
+ final w = await db.from('delivery_wilayas').select().eq('is_active', true).order('code');
+ final c = await db.from('delivery_communes').select().eq('is_active', true).order('name');
+ wilayasNotifier.value =
+ List<Map<String, dynamic>>.from(w).map(Wilaya.fromMap).toList();
+ communesNotifier.value =
+ List<Map<String, dynamic>>.from(c).map(Commune.fromMap).toList();
+ } catch (_) {
+ // بلا مناطق إن لم يكن جدول التوصيل جاهزًا: يبقى السعر الواحد القديم
+ }
+ try {
+ final rows = await db.from('discounts').select().order('id');
+ offersNotifier.value =
+ List<Map<String, dynamic>>.from(rows).where(_offerIsLive).toList();
+ } catch (_) {
+ // لا عروض إن لم يكن جدول الخصومات جاهزًا بعد
+ }
+ try {
+ final rows = await db
+ .from('home_banners')
+ .select()
+ .eq('is_active', true)
+ .order('sort_order')
+ .order('id');
+ final now = DateTime.now();
+ bannersNotifier.value = List<Map<String, dynamic>>.from(rows).where((b) {
+ final st = DateTime.tryParse('${b['starts_at'] ?? ''}');
+ final en = DateTime.tryParse('${b['ends_at'] ?? ''}');
+ if (st != null && st.isAfter(now)) return false;
+ if (en != null && en.isBefore(now)) return false;
+ return true;
+ }).toList();
+ } catch (_) {
+ // بلا بانرات إن لم يكن الجدول جاهزًا: يظهر البانر الافتراضي
+ }
+ await loadRatings();
 }
 
 /// إنشاء الطلب على الخادم (الأسعار والتوصيل والخصم تُحسب هناك). يعيد null عند الفشل.
 Future<Map<String, dynamic>?> placeOrder({
-  required String code,
-  required String name,
-  required String phone,
-  required DeliveryMethod method,
-  required String address,
-  required String notes,
-  int? wilayaCode,
-  int? communeId,
+ required String code,
+ required String name,
+ required String phone,
+ required DeliveryMethod method,
+ required String address,
+ required String notes,
+ int? wilayaCode,
+ int? communeId,
 }) async {
-  if (!cloudReady) return null;
-  try {
-    final r = await db.rpc('place_order', params: {
-      'p_code': code,
-      'p_name': name,
-      'p_phone': phone,
-      'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
-      'p_address': address,
-      'p_notes': notes,
-      'p_wilaya_code': wilayaCode,
-      'p_commune_id': communeId,
-      'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
-      'p_discount_code': discount.applied ? discount.code : '',
-    });
-    return Map<String, dynamic>.from(r as Map);
-  } catch (_) {
-    return null;
-  }
+ if (!cloudReady) return null;
+ try {
+ final r = await db.rpc('place_order', params: {
+ 'p_code': code,
+ 'p_name': name,
+ 'p_phone': phone,
+ 'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
+ 'p_address': address,
+ 'p_notes': notes,
+ 'p_wilaya_code': wilayaCode,
+ 'p_commune_id': communeId,
+ 'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
+ 'p_discount_code': discount.applied ? discount.code : '',
+ });
+ return Map<String, dynamic>.from(r as Map);
+ } catch (_) {
+ return null;
+ }
 }
 
 // ============================================================
-//  دوال مساعدة
+// دوال مساعدة
 // ============================================================
 String dzd(int value) {
-  final formatted = value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (Match m) => '${m[1]},',
-      );
-  return '\u200E$formatted\u200E د.ج';
+ final formatted = value.toString().replaceAllMapped(
+ RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+ (Match m) => '${m[1]},',
+ );
+ return '\u200E$formatted\u200E د.ج';
 }
 
 /// تصحيح صيغة العدد في السلة (قطعة واحدة / قطعتان / 4 قطع)
 String formatCartCount(int count) {
-  if (count == 0) return 'السلة فارغة';
-  if (count == 1) return 'قطعة واحدة';
-  if (count == 2) return 'قطعتان';
-  if (count >= 3 && count <= 10) return '$count قطع';
-  return '$count قطعة';
+ if (count == 0) return 'السلة فارغة';
+ if (count == 1) return 'قطعة واحدة';
+ if (count == 2) return 'قطعتان';
+ if (count >= 3 && count <= 10) return '$count قطع';
+ return '$count قطعة';
 }
 
 Future<bool> openWhatsApp(ScaffoldMessengerState messenger, String message) async {
-  void toast(String text) {
-    messenger.clearSnackBars();
-    messenger.showSnackBar(SnackBar(content: Text(text)));
-  }
+ void toast(String text) {
+ messenger.clearSnackBars();
+ messenger.showSnackBar(SnackBar(content: Text(text)));
+ }
 
-  if (kWhatsAppNumber.contains('X')) {
-    toast('عيّن رقم واتساب المحل في الثابت kWhatsAppNumber داخل ملف main.dart');
-    return false;
-  }
-  final uri = Uri.parse('https://wa.me/$kWhatsAppNumber?text=${Uri.encodeComponent(message)}');
-  try {
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok) toast('تعذّر فتح واتساب. تأكد من تثبيته على الهاتف.');
-    return ok;
-  } catch (_) {
-    toast('تعذّر فتح واتساب. تأكد من تثبيته على الهاتف.');
-    return false;
-  }
+ if (kWhatsAppNumber.contains('X')) {
+ toast('عيّن رقم واتساب المحل في الثابت kWhatsAppNumber داخل ملف main.dart');
+ return false;
+ }
+ final uri = Uri.parse('https://wa.me/$kWhatsAppNumber?text=${Uri.encodeComponent(message)}');
+ try {
+ final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+ if (!ok) toast('تعذّر فتح واتساب. تأكد من تثبيته على الهاتف.');
+ return ok;
+ } catch (_) {
+ toast('تعذّر فتح واتساب. تأكد من تثبيته على الهاتف.');
+ return false;
+ }
 }
 
 enum DeliveryMethod { pickup, delivery }
 
 String buildOrderMessage({
-  required String code,
-  required String name,
-  required String phone,
-  required DeliveryMethod method,
-  required String address,
-  required String notes,
-  required int subtotal,
-  required int fee,
-  required int discountAmount,
-  required String discountCode,
-  required int total,
+ required String code,
+ required String name,
+ required String phone,
+ required DeliveryMethod method,
+ required String address,
+ required String notes,
+ required int subtotal,
+ required int fee,
+ required int discountAmount,
+ required String discountCode,
+ required int total,
 }) {
-  final b = StringBuffer();
-  b.writeln('السلام عليكم، طلب جديد من تطبيق $kStoreName 🍰');
-  b.writeln('رقم الطلب: $code');
-  b.writeln();
-  for (final l in cart.lines) {
-    b.writeln('• ${l.product.name} × ${l.qty} = ${dzd(l.total)}');
-  }
-  b.writeln();
-  b.writeln('المجموع الفرعي: ${dzd(subtotal)}');
-  if (discountAmount > 0) b.writeln('الخصم ($discountCode): -${dzd(discountAmount)}');
-  if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
-  b.writeln('الإجمالي: ${dzd(total)}');
-  b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
-  b.writeln('الاسم: $name');
-  b.writeln('الهاتف: $phone');
-  if (method == DeliveryMethod.delivery) b.writeln('العنوان: $address');
-  if (notes.isNotEmpty) b.writeln('ملاحظات: $notes');
-  return b.toString();
+ final b = StringBuffer();
+ b.writeln('السلام عليكم، طلب جديد من تطبيق $kStoreName 🍰');
+ b.writeln('رقم الطلب: $code');
+ b.writeln();
+ for (final l in cart.lines) {
+ b.writeln('• ${l.product.name} × ${l.qty} = ${dzd(l.total)}');
+ }
+ b.writeln();
+ b.writeln('المجموع الفرعي: ${dzd(subtotal)}');
+ if (discountAmount > 0) b.writeln('الخصم ($discountCode): -${dzd(discountAmount)}');
+ if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
+ b.writeln('الإجمالي: ${dzd(total)}');
+ b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
+ b.writeln('الاسم: $name');
+ b.writeln('الهاتف: $phone');
+ if (method == DeliveryMethod.delivery) b.writeln('العنوان: $address');
+ if (notes.isNotEmpty) b.writeln('ملاحظات: $notes');
+ return b.toString();
 }
 
 // ============================================================
-//  التطبيق
+// التطبيق
 // ============================================================
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await initCloud();
-  cart.addListener(() => discount.refresh());
-  runApp(const SweetCornerApp());
-  LiveSync.start(); // تحميل البيانات من السحابة وتحديثها تلقائيًا + حفظ السلة والمفضلة
+ WidgetsFlutterBinding.ensureInitialized();
+ await initCloud();
+ cart.addListener(() => discount.refresh());
+ runApp(const SweetCornerApp());
+ LiveSync.start(); // تحميل البيانات من السحابة وتحديثها تلقائيًا + حفظ السلة والمفضلة
 }
 
 class SweetCornerApp extends StatelessWidget {
-  const SweetCornerApp({super.key});
+ const SweetCornerApp({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: kStoreName,
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: kPrimary),
-        scaffoldBackgroundColor: kCream,
-        appBarTheme: const AppBarTheme(
-          backgroundColor: kCream,
-          surfaceTintColor: Colors.transparent,
-          foregroundColor: kBrown,
-          centerTitle: true,
-          titleTextStyle: TextStyle(
-            color: kPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      home: const MainShell(),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return MaterialApp(
+ title: kStoreName,
+ debugShowCheckedModeBanner: false,
+ locale: const Locale('ar'),
+ supportedLocales: const [Locale('ar')],
+ localizationsDelegates: const [
+ GlobalMaterialLocalizations.delegate,
+ GlobalWidgetsLocalizations.delegate,
+ GlobalCupertinoLocalizations.delegate,
+ ],
+ theme: ThemeData(
+ useMaterial3: true,
+ colorScheme: ColorScheme.fromSeed(seedColor: kPrimary),
+ scaffoldBackgroundColor: kCream,
+ appBarTheme: const AppBarTheme(
+ backgroundColor: kCream,
+ surfaceTintColor: Colors.transparent,
+ foregroundColor: kBrown,
+ centerTitle: true,
+ titleTextStyle: TextStyle(
+ color: kPrimary,
+ fontSize: 20,
+ fontWeight: FontWeight.bold,
+ ),
+ ),
+ ),
+ home: const MainShell(),
+ );
+ }
 }
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+ const MainShell({super.key});
 
-  @override
-  State<MainShell> createState() => _MainShellState();
+ @override
+ State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
+ static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
 
-  @override
-  void initState() {
-    super.initState();
-    tabIndex.addListener(_onTabChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppUpdateChecker.listen(context);
-    });
-  }
+ @override
+ void initState() {
+ super.initState();
+ tabIndex.addListener(_onTabChanged);
+ }
 
-  @override
-  void dispose() {
-    tabIndex.removeListener(_onTabChanged);
-    super.dispose();
-  }
+ @override
+ void dispose() {
+ tabIndex.removeListener(_onTabChanged);
+ super.dispose();
+ }
 
-  void _onTabChanged() => setState(() {});
+ void _onTabChanged() => setState(() {});
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onLongPress: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const AdminGate()),
-          ),
-          child: Text(_titles[tabIndex.value]),
-        ),
-      ),
-      body: IndexedStack(
-        index: tabIndex.value,
-        children: const [HomeScreen(), ProductsScreen(), CartScreen(), MyOrdersScreen()],
-      ),
-      bottomNavigationBar: ListenableBuilder(
-        listenable: cart,
-        builder: (context, _) => NavigationBar(
-          backgroundColor: Colors.white,
-          indicatorColor: kPrimarySoft,
-          selectedIndex: tabIndex.value,
-          onDestinationSelected: (i) => tabIndex.value = i,
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home, color: kPrimary),
-              label: 'الرئيسية',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.cake_outlined),
-              selectedIcon: Icon(Icons.cake, color: kPrimary),
-              label: 'المنتجات',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: cart.count > 0,
-                label: Text('${cart.count}'),
-                child: const Icon(Icons.shopping_cart_outlined),
-              ),
-              selectedIcon: Badge(
-                isLabelVisible: cart.count > 0,
-                label: Text('${cart.count}'),
-                child: const Icon(Icons.shopping_cart, color: kPrimary),
-              ),
-              label: 'السلة',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
-              label: 'طلباتي',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return Scaffold(
+ appBar: AppBar(
+ title: GestureDetector(
+ behavior: HitTestBehavior.opaque,
+ onLongPress: () => Navigator.of(context).push(
+ MaterialPageRoute(builder: (_) => const AdminGate()),
+ ),
+ child: Text(_titles[tabIndex.value]),
+ ),
+ ),
+ body: IndexedStack(
+ index: tabIndex.value,
+ children: const [HomeScreen(), ProductsScreen(), CartScreen(), MyOrdersScreen()],
+ ),
+ bottomNavigationBar: ListenableBuilder(
+ listenable: cart,
+ builder: (context, _) => NavigationBar(
+ backgroundColor: Colors.white,
+ indicatorColor: kPrimarySoft,
+ selectedIndex: tabIndex.value,
+ onDestinationSelected: (i) => tabIndex.value = i,
+ destinations: [
+ const NavigationDestination(
+ icon: Icon(Icons.home_outlined),
+ selectedIcon: Icon(Icons.home, color: kPrimary),
+ label: 'الرئيسية',
+ ),
+ const NavigationDestination(
+ icon: Icon(Icons.cake_outlined),
+ selectedIcon: Icon(Icons.cake, color: kPrimary),
+ label: 'المنتجات',
+ ),
+ NavigationDestination(
+ icon: Badge(
+ isLabelVisible: cart.count > 0,
+ label: Text('${cart.count}'),
+ child: const Icon(Icons.shopping_cart_outlined),
+ ),
+ selectedIcon: Badge(
+ isLabelVisible: cart.count > 0,
+ label: Text('${cart.count}'),
+ child: const Icon(Icons.shopping_cart, color: kPrimary),
+ ),
+ label: 'السلة',
+ ),
+ const NavigationDestination(
+ icon: Icon(Icons.receipt_long_outlined),
+ selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
+ label: 'طلباتي',
+ ),
+ ],
+ ),
+ ),
+ );
+ }
 }
 
 // ============================================================
-//  عناصر مشتركة
+// عناصر مشتركة
 // ============================================================
 class _SectionTitle extends StatelessWidget {
-  final String text;
-  const _SectionTitle(this.text);
+ final String text;
+ const _SectionTitle(this.text);
 
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return Text(
+ text,
+ style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
+ );
+ }
 }
 
 class ProductVisual extends StatelessWidget {
-  final Product product;
-  final double radius;
-  final double emojiSize;
+ final Product product;
+ final double radius;
+ final double emojiSize;
 
-  const ProductVisual({
-    super.key,
-    required this.product,
-    this.radius = 16,
-    this.emojiSize = 56,
-  });
+ const ProductVisual({
+ super.key,
+ required this.product,
+ this.radius = 16,
+ this.emojiSize = 56,
+ });
 
-  @override
-  Widget build(BuildContext context) {
-    final fallback = Center(
-      child: Text(product.emoji, style: TextStyle(fontSize: emojiSize)),
-    );
-    final img = product.image;
-    Widget child;
-    if (img == null || img.isEmpty) {
-      child = fallback;
-    } else if (img.startsWith('http')) {
-      child = Image.network(
-        img,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        errorBuilder: (_, __, ___) => fallback,
-      );
-    } else {
-      child = Image.asset(
-        img,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        errorBuilder: (_, __, ___) => fallback,
-      );
-    }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: ColoredBox(color: product.color, child: child),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final fallback = Center(
+ child: Text(product.emoji, style: TextStyle(fontSize: emojiSize)),
+ );
+ final img = product.image;
+ Widget child;
+ if (img == null || img.isEmpty) {
+ child = fallback;
+ } else if (img.startsWith('http')) {
+ child = Image.network(
+ img,
+ fit: BoxFit.cover,
+ width: double.infinity,
+ height: double.infinity,
+ errorBuilder: (_, __, ___) => fallback,
+ );
+ } else {
+ child = Image.asset(
+ img,
+ fit: BoxFit.cover,
+ width: double.infinity,
+ height: double.infinity,
+ errorBuilder: (_, __, ___) => fallback,
+ );
+ }
+ return ClipRRect(
+ borderRadius: BorderRadius.circular(radius),
+ child: ColoredBox(color: product.color, child: child),
+ );
+ }
 }
 
 class ProductCard extends StatelessWidget {
-  final Product product;
-  const ProductCard({super.key, required this.product});
+ final Product product;
+ const ProductCard({super.key, required this.product});
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 1,
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      margin: const EdgeInsets.all(4),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => ProductDetailScreen(product: product)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ProductVisual(product: product, radius: 14),
-                    FavHeart(product: product),
-                    if (!product.inStock)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xB3FFFFFF),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        alignment: Alignment.center,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.red,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text(
-                            'نفدت الكمية',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                product.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
-              ),
-            ),
-            RatingBadge(productId: product.id),
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        dzd(product.price),
-                        style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                  IconButton.filled(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    tooltip: 'أضف إلى السلة',
-                    icon: const Icon(Icons.add_shopping_cart),
-                    onPressed: !product.inStock
-                        ? null
-                        : () {
-                      cart.add(product);
-                      final messenger = ScaffoldMessenger.of(context);
-                      messenger.clearSnackBars();
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text('تمت إضافة ${product.name} إلى السلة'),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return Card(
+ elevation: 1,
+ color: Colors.white,
+ surfaceTintColor: Colors.transparent,
+ margin: const EdgeInsets.all(4),
+ clipBehavior: Clip.antiAlias,
+ shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+ child: InkWell(
+ onTap: () => Navigator.of(context).push(
+ MaterialPageRoute(builder: (_) => ProductDetailScreen(product: product)),
+ ),
+ child: Column(
+ crossAxisAlignment: CrossAxisAlignment.stretch,
+ children: [
+ Expanded(
+ child: Padding(
+ padding: const EdgeInsets.all(8),
+ child: Stack(
+ fit: StackFit.expand,
+ children: [
+ ProductVisual(product: product, radius: 14),
+ FavHeart(product: product),
+ if (!product.inStock)
+ Container(
+ decoration: BoxDecoration(
+ color: const Color(0xB3FFFFFF),
+ borderRadius: BorderRadius.circular(14),
+ ),
+ alignment: Alignment.center,
+ child: Container(
+ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+ decoration: BoxDecoration(
+ color: Colors.red,
+ borderRadius: BorderRadius.circular(20),
+ ),
+ child: const Text(
+ 'نفدت الكمية',
+ style: TextStyle(
+ color: Colors.white,
+ fontSize: 12,
+ fontWeight: FontWeight.bold,
+ ),
+ ),
+ ),
+ ),
+ ],
+ ),
+ ),
+ ),
+ Padding(
+ padding: const EdgeInsets.symmetric(horizontal: 12),
+ child: Text(
+ product.name,
+ maxLines: 1,
+ overflow: TextOverflow.ellipsis,
+ style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ ),
+ RatingBadge(productId: product.id),
+ Padding(
+ padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 8),
+ child: Row(
+ children: [
+ Expanded(
+ child: FittedBox(
+ fit: BoxFit.scaleDown,
+ alignment: AlignmentDirectional.centerStart,
+ child: Text(
+ dzd(product.price),
+ style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+ ),
+ ),
+ ),
+ IconButton.filled(
+ visualDensity: VisualDensity.compact,
+ iconSize: 20,
+ tooltip: 'أضف إلى السلة',
+ icon: const Icon(Icons.add_shopping_cart),
+ onPressed: !product.inStock
+ ? null
+ : () {
+ cart.add(product);
+ final messenger = ScaffoldMessenger.of(context);
+ messenger.clearSnackBars();
+ messenger.showSnackBar(
+ SnackBar(
+ content: Text('تمت إضافة ${product.name} إلى السلة'),
+ duration: const Duration(seconds: 2),
+ ),
+ );
+ },
+ ),
+ ],
+ ),
+ ),
+ ],
+ ),
+ ),
+ );
+ }
 }
 
 // ============================================================
-//  الشاشة الرئيسية
+// الشاشة الرئيسية
 // ============================================================
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+ const HomeScreen({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([productsNotifier, categoriesNotifier]),
-      builder: (context, _) => RefreshIndicator(
-        onRefresh: refreshData,
-        child: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        ValueListenableBuilder<bool>(
-          valueListenable: storeIsOpen,
-          builder: (context, open, _) {
-            if (open) return const SizedBox.shrink();
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFEBEE),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.red.shade200),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.store_mall_directory_outlined, color: Colors.red),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'نعتذر، المحل متوقف عن استقبال الطلبات مؤقتًا وسنعود قريبًا.',
-                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-        // البانر (من لوحة الإدارة، أو الافتراضي)
-        const _HeroBanners(),
-        const SizedBox(height: 22),
+ @override
+ Widget build(BuildContext context) {
+ return ListenableBuilder(
+ listenable: Listenable.merge([productsNotifier, categoriesNotifier]),
+ builder: (context, _) => RefreshIndicator(
+ onRefresh: refreshData,
+ child: ListView(
+ padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+ children: [
+ ValueListenableBuilder<bool>(
+ valueListenable: storeIsOpen,
+ builder: (context, open, _) {
+ if (open) return const SizedBox.shrink();
+ return Container(
+ margin: const EdgeInsets.only(bottom: 12),
+ padding: const EdgeInsets.all(14),
+ decoration: BoxDecoration(
+ color: const Color(0xFFFFEBEE),
+ borderRadius: BorderRadius.circular(16),
+ border: Border.all(color: Colors.red.shade200),
+ ),
+ child: const Row(
+ children: [
+ Icon(Icons.store_mall_directory_outlined, color: Colors.red),
+ SizedBox(width: 10),
+ Expanded(
+ child: Text(
+ 'نعتذر، المحل متوقف عن استقبال الطلبات مؤقتًا وسنعود قريبًا.',
+ style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+ ),
+ ),
+ ],
+ ),
+ );
+ },
+ ),
+ // البانر (من لوحة الإدارة، أو الافتراضي)
+ const _HeroBanners(),
+ const SizedBox(height: 22),
 
-        // الأقسام
-        const _SectionTitle('الأقسام'),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 92,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (_, i) {
-              final c = categories[i];
-              return InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () {
-                  categoryFilter.value = c.name;
-                  tabIndex.value = 1;
-                },
-                child: Container(
-                  width: 92,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(c.emoji, style: const TextStyle(fontSize: 30)),
-                      const SizedBox(height: 6),
-                      Text(
-                        c.name,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: kBrown,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 22),
+ // الأقسام
+ const _SectionTitle('الأقسام'),
+ const SizedBox(height: 12),
+ SizedBox(
+ height: 92,
+ child: ListView.separated(
+ scrollDirection: Axis.horizontal,
+ itemCount: categories.length,
+ separatorBuilder: (_, __) => const SizedBox(width: 10),
+ itemBuilder: (_, i) {
+ final c = categories[i];
+ return InkWell(
+ borderRadius: BorderRadius.circular(18),
+ onTap: () {
+ categoryFilter.value = c.name;
+ tabIndex.value = 1;
+ },
+ child: Container(
+ width: 92,
+ decoration: BoxDecoration(
+ color: Colors.white,
+ borderRadius: BorderRadius.circular(18),
+ ),
+ child: Column(
+ mainAxisAlignment: MainAxisAlignment.center,
+ children: [
+ Text(c.emoji, style: const TextStyle(fontSize: 30)),
+ const SizedBox(height: 6),
+ Text(
+ c.name,
+ style: const TextStyle(
+ fontSize: 13,
+ fontWeight: FontWeight.w600,
+ color: kBrown,
+ ),
+ ),
+ ],
+ ),
+ ),
+ );
+ },
+ ),
+ ),
+ const SizedBox(height: 22),
 
-        const FavoritesSection(),
-        const _OffersSection(),
+ const FavoritesSection(),
+ const _OffersSection(),
 
-        // منتجات مميزة
-        const _SectionTitle('منتجات مميزة'),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 230,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final p in products.take(6))
-                SizedBox(width: 165, child: ProductCard(product: p)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
+ // منتجات مميزة
+ const _SectionTitle('منتجات مميزة'),
+ const SizedBox(height: 8),
+ SizedBox(
+ height: 230,
+ child: ListView(
+ scrollDirection: Axis.horizontal,
+ children: [
+ for (final p in products.take(6))
+ SizedBox(width: 165, child: ProductCard(product: p)),
+ ],
+ ),
+ ),
+ const SizedBox(height: 18),
 
-        // أدوات ذكية ومميزة للزبائن
-        const _SectionTitle('أدوات مميزة لك ✨'),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _QuickFeatureCard(
-                emoji: '🧮',
-                title: 'حاسبة المناسبات',
-                subtitle: 'احسب الكمية والسعر',
-                color: const Color(0xFFFFF3E0),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const EventCalculatorScreen()),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _QuickFeatureCard(
-                emoji: '🎁',
-                title: 'علبة مخصصة',
-                subtitle: 'كوّن تشكيلتك بنفسك',
-                color: const Color(0xFFF3E5F5),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const BoxMixScreen()),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _QuickFeatureCard(
-          emoji: '🤖',
-          title: 'مساعد اختيار الحلويات حسب الميزانية',
-          subtitle: 'أخبرنا بميزانيتك وسنقترح عليك تشكيلة جاهزة فورًا',
-          color: const Color(0xFFE3F2FD),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SweetAssistantScreen()),
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // طلبية خاصة
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: kPrimarySoft,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'طلبيات خاصة للأعراس والمناسبات 🎉',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kBrown),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'أخبرنا بمناسبتك وعدد الأشخاص وسنجهّز لك ما يناسبك.',
-                style: TextStyle(color: kMuted),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: kWhatsApp,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () => openWhatsApp(
-                  ScaffoldMessenger.of(context),
-                  'السلام عليكم، أرغب في طلبية خاصة لمناسبة. هل يمكنكم مساعدتي؟',
-                ),
-                icon: const Icon(Icons.chat),
-                label: const Text('تواصل عبر واتساب'),
-              ),
-            ],
-          ),
-        ),
-      ],
-    )));
-  }
+ // طلبية خاصة
+ Container(
+ padding: const EdgeInsets.all(18),
+ decoration: BoxDecoration(
+ color: kPrimarySoft,
+ borderRadius: BorderRadius.circular(22),
+ ),
+ child: Column(
+ crossAxisAlignment: CrossAxisAlignment.start,
+ children: [
+ const Text(
+ 'طلبيات خاصة للأعراس والمناسبات 🎉',
+ style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ const SizedBox(height: 6),
+ const Text(
+ 'أخبرنا بمناسبتك وعدد الأشخاص وسنجهّز لك ما يناسبك.',
+ style: TextStyle(color: kMuted),
+ ),
+ const SizedBox(height: 12),
+ FilledButton.icon(
+ style: FilledButton.styleFrom(
+ backgroundColor: kWhatsApp,
+ foregroundColor: Colors.white,
+ ),
+ onPressed: () => openWhatsApp(
+ ScaffoldMessenger.of(context),
+ 'السلام عليكم، أرغب في طلبية خاصة لمناسبة. هل يمكنكم مساعدتي؟',
+ ),
+ icon: const Icon(Icons.chat),
+ label: const Text('تواصل عبر واتساب'),
+ ),
+ ],
+ ),
+ ),
+ ],
+ )));
+ }
 }
 
 // ============================================================
-//  شاشة المنتجات
+// شاشة المنتجات
 // ============================================================
 class ProductsScreen extends StatefulWidget {
-  const ProductsScreen({super.key});
+ const ProductsScreen({super.key});
 
-  @override
-  State<ProductsScreen> createState() => _ProductsScreenState();
+ @override
+ State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
 class _ProductsScreenState extends State<ProductsScreen> {
-  final TextEditingController _search = TextEditingController();
-  String _query = '';
+ final TextEditingController _search = TextEditingController();
+ String _query = '';
 
-  @override
-  void initState() {
-    super.initState();
-    categoriesNotifier.addListener(_onCategories);
-  }
+ @override
+ void initState() {
+ super.initState();
+ categoriesNotifier.addListener(_onCategories);
+ }
 
-  void _onCategories() {
-    // إن حُذف القسم المختار نرجع إلى "الكل"
-    if (categoryFilter.value != 'الكل' &&
-        !categories.any((c) => c.name == categoryFilter.value)) {
-      categoryFilter.value = 'الكل';
-    }
-    if (mounted) setState(() {});
-  }
+ void _onCategories() {
+ // إن حُذف القسم المختار نرجع إلى "الكل"
+ if (categoryFilter.value != 'الكل' &&
+ !categories.any((c) => c.name == categoryFilter.value)) {
+ categoryFilter.value = 'الكل';
+ }
+ if (mounted) setState(() {});
+ }
 
-  @override
-  void dispose() {
-    categoriesNotifier.removeListener(_onCategories);
-    _search.dispose();
-    super.dispose();
-  }
+ @override
+ void dispose() {
+ categoriesNotifier.removeListener(_onCategories);
+ _search.dispose();
+ super.dispose();
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    final names = ['الكل', ...categories.map((c) => c.name)];
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: TextField(
-            controller: _search,
-            onChanged: (v) => setState(() => _query = v.trim()),
-            decoration: InputDecoration(
-              hintText: 'ابحث عن حلوى...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 48,
-          child: ValueListenableBuilder<String>(
-            valueListenable: categoryFilter,
-            builder: (context, selected, _) => ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final n in names)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Text(n),
-                      selected: selected == n,
-                      onSelected: (_) => categoryFilter.value = n,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(
-          child: ListenableBuilder(
-            listenable: Listenable.merge([categoryFilter, productsNotifier]),
-            builder: (context, _) {
-              final selected = categoryFilter.value;
-              final list = products.where((p) {
-                final okCategory = selected == 'الكل' || p.category == selected;
-                final okQuery = _query.isEmpty || p.name.contains(_query);
-                return okCategory && okQuery;
-              }).toList();
-              if (list.isEmpty) {
-                return const Center(
-                  child: Text('لا توجد منتجات مطابقة', style: TextStyle(color: kMuted)),
-                );
-              }
-              return GridView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 0.78,
-                ),
-                itemCount: list.length,
-                itemBuilder: (_, i) => ProductCard(product: list[i]),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final names = ['الكل', ...categories.map((c) => c.name)];
+ return Column(
+ children: [
+ Padding(
+ padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+ child: TextField(
+ controller: _search,
+ onChanged: (v) => setState(() => _query = v.trim()),
+ decoration: InputDecoration(
+ hintText: 'ابحث عن حلوى...',
+ prefixIcon: const Icon(Icons.search),
+ suffixIcon: _query.isEmpty
+ ? null
+ : IconButton(
+ icon: const Icon(Icons.close),
+ onPressed: () {
+ _search.clear();
+ setState(() => _query = '');
+ },
+ ),
+ filled: true,
+ fillColor: Colors.white,
+ border: OutlineInputBorder(
+ borderRadius: BorderRadius.circular(16),
+ borderSide: BorderSide.none,
+ ),
+ ),
+ ),
+ ),
+ SizedBox(
+ height: 48,
+ child: ValueListenableBuilder<String>(
+ valueListenable: categoryFilter,
+ builder: (context, selected, _) => ListView(
+ scrollDirection: Axis.horizontal,
+ padding: const EdgeInsets.symmetric(horizontal: 12),
+ children: [
+ for (final n in names)
+ Padding(
+ padding: const EdgeInsets.symmetric(horizontal: 4),
+ child: ChoiceChip(
+ label: Text(n),
+ selected: selected == n,
+ onSelected: (_) => categoryFilter.value = n,
+ ),
+ ),
+ ],
+ ),
+ ),
+ ),
+ Expanded(
+ child: ListenableBuilder(
+ listenable: Listenable.merge([categoryFilter, productsNotifier]),
+ builder: (context, _) {
+ final selected = categoryFilter.value;
+ final list = products.where((p) {
+ final okCategory = selected == 'الكل' || p.category == selected;
+ final okQuery = _query.isEmpty || p.name.contains(_query);
+ return okCategory && okQuery;
+ }).toList();
+ if (list.isEmpty) {
+ return const Center(
+ child: Text('لا توجد منتجات مطابقة', style: TextStyle(color: kMuted)),
+ );
+ }
+ return GridView.builder(
+ padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+ gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+ crossAxisCount: 2,
+ childAspectRatio: 0.78,
+ ),
+ itemCount: list.length,
+ itemBuilder: (_, i) => ProductCard(product: list[i]),
+ );
+ },
+ ),
+ ),
+ ],
+ );
+ }
 }
 
 // ============================================================
-//  تفاصيل المنتج
+// تفاصيل المنتج
 // ============================================================
 class ProductDetailScreen extends StatefulWidget {
-  final Product product;
-  const ProductDetailScreen({super.key, required this.product});
+ final Product product;
+ const ProductDetailScreen({super.key, required this.product});
 
-  @override
-  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+ @override
+ State<ProductDetailScreen> createState() => _ProductDetailScreenState();
 }
 
 class _ProductDetailScreenState extends State<ProductDetailScreen> {
-  int _qty = 1;
+ int _qty = 1;
 
-  void _addToCart() {
-    final nav = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    cart.add(widget.product, _qty);
-    messenger.clearSnackBars();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('تمت إضافة $_qty × ${widget.product.name} إلى السلة'),
-        action: SnackBarAction(
-          label: 'عرض السلة',
-          onPressed: () {
-            nav.popUntil((route) => route.isFirst);
-            tabIndex.value = 2;
-          },
-        ),
-      ),
-    );
-  }
+ void _addToCart() {
+ final nav = Navigator.of(context);
+ final messenger = ScaffoldMessenger.of(context);
+ cart.add(widget.product, _qty);
+ messenger.clearSnackBars();
+ messenger.showSnackBar(
+ SnackBar(
+ content: Text('تمت إضافة $_qty × ${widget.product.name} إلى السلة'),
+ action: SnackBarAction(
+ label: 'عرض السلة',
+ onPressed: () {
+ nav.popUntil((route) => route.isFirst);
+ tabIndex.value = 2;
+ },
+ ),
+ ),
+ );
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.product;
-    return Scaffold(
-      appBar: AppBar(title: Text(p.name)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SizedBox(
-            height: 260,
-            child: p.images.length > 1
-                ? ProductGallery(product: p)
-                : ProductVisual(product: p, radius: 26, emojiSize: 110),
-          ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Chip(
-              label: Text(p.category),
-              backgroundColor: kPrimarySoft,
-              side: BorderSide.none,
-            ),
-          ),
-          Text(
-            p.name,
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: kBrown),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${dzd(p.price)}  ·  ${p.unit}',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kPrimary),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            p.desc,
-            style: const TextStyle(fontSize: 15, height: 1.6, color: kMuted),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              const Text(
-                'الكمية',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kBrown),
-              ),
-              const Spacer(),
-              IconButton.outlined(
-                onPressed: (p.inStock && _qty > 1) ? () => setState(() => _qty--) : null,
-                icon: const Icon(Icons.remove),
-              ),
-              SizedBox(
-                width: 44,
-                child: Text(
-                  '$_qty',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-              ),
-              IconButton.outlined(
-                onPressed: (p.inStock && _qty < 50) ? () => setState(() => _qty++) : null,
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ReviewsSection(product: p),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-            onPressed: p.inStock ? _addToCart : null,
-            icon: const Icon(Icons.add_shopping_cart),
-            label: Text(p.inStock
-                ? 'أضف إلى السلة  •  ${dzd(p.price * _qty)}'
-                : 'نفدت الكمية'),
-          ),
-        ),
-      ),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final p = widget.product;
+ return Scaffold(
+ appBar: AppBar(title: Text(p.name)),
+ body: ListView(
+ padding: const EdgeInsets.all(16),
+ children: [
+ SizedBox(
+ height: 260,
+ child: p.images.length > 1
+ ? ProductGallery(product: p)
+ : ProductVisual(product: p, radius: 26, emojiSize: 110),
+ ),
+ const SizedBox(height: 16),
+ Align(
+ alignment: AlignmentDirectional.centerStart,
+ child: Chip(
+ label: Text(p.category),
+ backgroundColor: kPrimarySoft,
+ side: BorderSide.none,
+ ),
+ ),
+ Text(
+ p.name,
+ style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ const SizedBox(height: 6),
+ Text(
+ '${dzd(p.price)} · ${p.unit}',
+ style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kPrimary),
+ ),
+ const SizedBox(height: 14),
+ Text(
+ p.desc,
+ style: const TextStyle(fontSize: 15, height: 1.6, color: kMuted),
+ ),
+ const SizedBox(height: 24),
+ Row(
+ children: [
+ const Text(
+ 'الكمية',
+ style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kBrown),
+ ),
+ const Spacer(),
+ IconButton.outlined(
+ onPressed: (p.inStock && _qty > 1) ? () => setState(() => _qty--) : null,
+ icon: const Icon(Icons.remove),
+ ),
+ SizedBox(
+ width: 44,
+ child: Text(
+ '$_qty',
+ textAlign: TextAlign.center,
+ style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+ ),
+ ),
+ IconButton.outlined(
+ onPressed: (p.inStock && _qty < 50) ? () => setState(() => _qty++) : null,
+ icon: const Icon(Icons.add),
+ ),
+ ],
+ ),
+ const SizedBox(height: 8),
+ ReviewsSection(product: p),
+ ],
+ ),
+ bottomNavigationBar: SafeArea(
+ child: Padding(
+ padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+ child: FilledButton.icon(
+ style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+ onPressed: p.inStock ? _addToCart : null,
+ icon: const Icon(Icons.add_shopping_cart),
+ label: Text(p.inStock
+ ? 'أضف إلى السلة • ${dzd(p.price * _qty)}'
+ : 'نفدت الكمية'),
+ ),
+ ),
+ ),
+ );
+ }
 }
 
 // ============================================================
-//  السلة
+// السلة
 // ============================================================
 class CartScreen extends StatelessWidget {
-  const CartScreen({super.key});
+ const CartScreen({super.key});
 
-  Future<void> _confirmClear(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إفراغ السلة'),
-        content: const Text('هل تريد حذف جميع المنتجات من السلة؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('حذف الكل'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) cart.clear();
-  }
+ Future<void> _confirmClear(BuildContext context) async {
+ final ok = await showDialog<bool>(
+ context: context,
+ builder: (ctx) => AlertDialog(
+ title: const Text('إفراغ السلة'),
+ content: const Text('هل تريد حذف جميع المنتجات من السلة؟'),
+ actions: [
+ TextButton(
+ onPressed: () => Navigator.of(ctx).pop(false),
+ child: const Text('إلغاء'),
+ ),
+ FilledButton(
+ onPressed: () => Navigator.of(ctx).pop(true),
+ child: const Text('حذف الكل'),
+ ),
+ ],
+ ),
+ );
+ if (ok == true) cart.clear();
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([cart, discount]),
-      builder: (context, _) {
-        if (cart.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('🛒', style: TextStyle(fontSize: 64)),
-                const SizedBox(height: 12),
-                const Text(
-                  'سلتك فارغة',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () {
-                    categoryFilter.value = 'الكل';
-                    tabIndex.value = 1;
-                  },
-                  child: const Text('تصفّح المنتجات'),
-                ),
-              ],
-            ),
-          );
-        }
+ @override
+ Widget build(BuildContext context) {
+ return ListenableBuilder(
+ listenable: Listenable.merge([cart, discount]),
+ builder: (context, _) {
+ if (cart.isEmpty) {
+ return Center(
+ child: Column(
+ mainAxisSize: MainAxisSize.min,
+ children: [
+ const Text('🛒', style: TextStyle(fontSize: 64)),
+ const SizedBox(height: 12),
+ const Text(
+ 'سلتك فارغة',
+ style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ const SizedBox(height: 16),
+ FilledButton(
+ onPressed: () {
+ categoryFilter.value = 'الكل';
+ tabIndex.value = 1;
+ },
+ child: const Text('تصفّح المنتجات'),
+ ),
+ ],
+ ),
+ );
+ }
 
-        final lines = cart.lines;
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 0),
-              child: Row(
-                children: [
-                  Text(
-                    formatCartCount(cart.count),
-                    style: const TextStyle(color: kMuted, fontWeight: FontWeight.w600),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: () => _confirmClear(context),
-                    icon: const Icon(Icons.delete_sweep_outlined),
-                    label: const Text('إفراغ السلة'),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                itemCount: lines.length,
-                itemBuilder: (_, i) => _CartLineTile(line: lines[i]),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                boxShadow: [
-                  BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, -2)),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _DiscountBox(),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Text('المجموع', style: TextStyle(fontSize: 17, color: kBrown)),
-                      const Spacer(),
-                      Text(
-                        dzd(payableSubtotal),
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.bold,
-                          color: kPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const CheckoutScreen()),
-                    ),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('متابعة الطلب'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+ final lines = cart.lines;
+ return Column(
+ children: [
+ Padding(
+ padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 0),
+ child: Row(
+ children: [
+ Text(
+ formatCartCount(cart.count),
+ style: const TextStyle(color: kMuted, fontWeight: FontWeight.w600),
+ ),
+ const Spacer(),
+ TextButton.icon(
+ onPressed: () => _confirmClear(context),
+ icon: const Icon(Icons.delete_sweep_outlined),
+ label: const Text('إفراغ السلة'),
+ ),
+ ],
+ ),
+ ),
+ Expanded(
+ child: ListView.builder(
+ padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+ itemCount: lines.length,
+ itemBuilder: (_, i) => _CartLineTile(line: lines[i]),
+ ),
+ ),
+ Container(
+ padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+ decoration: const BoxDecoration(
+ color: Colors.white,
+ borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+ boxShadow: [
+ BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, -2)),
+ ],
+ ),
+ child: Column(
+ mainAxisSize: MainAxisSize.min,
+ children: [
+ const _DiscountBox(),
+ const SizedBox(height: 8),
+ Row(
+ children: [
+ const Text('المجموع', style: TextStyle(fontSize: 17, color: kBrown)),
+ const Spacer(),
+ Text(
+ dzd(payableSubtotal),
+ style: const TextStyle(
+ fontSize: 21,
+ fontWeight: FontWeight.bold,
+ color: kPrimary,
+ ),
+ ),
+ ],
+ ),
+ const SizedBox(height: 12),
+ FilledButton.icon(
+ style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+ onPressed: () => Navigator.of(context).push(
+ MaterialPageRoute(builder: (_) => const CheckoutScreen()),
+ ),
+ icon: const Icon(Icons.check_circle_outline),
+ label: const Text('متابعة الطلب'),
+ ),
+ ],
+ ),
+ ),
+ ],
+ );
+ },
+ );
+ }
 }
 
 class _CartLineTile extends StatelessWidget {
-  final CartLine line;
-  const _CartLineTile({required this.line});
+ final CartLine line;
+ const _CartLineTile({required this.line});
 
-  @override
-  Widget build(BuildContext context) {
-    final p = line.product;
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 70,
-              height: 70,
-              child: ProductVisual(product: p, radius: 14, emojiSize: 34),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
-                  ),
-                  Text(
-                    '${dzd(p.price)} ${p.unit}',
-                    style: const TextStyle(fontSize: 12, color: kMuted),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      IconButton.outlined(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        onPressed: () => cart.decrease(p),
-                        icon: const Icon(Icons.remove),
-                      ),
-                      SizedBox(
-                        width: 30,
-                        child: Text(
-                          '${line.qty}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      IconButton.outlined(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        onPressed: () => cart.add(p),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'حذف',
-                  onPressed: () => cart.remove(p),
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
-                ),
-                Text(
-                  dzd(line.total),
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final p = line.product;
+ return Card(
+ elevation: 0,
+ color: Colors.white,
+ surfaceTintColor: Colors.transparent,
+ margin: const EdgeInsets.symmetric(vertical: 4),
+ shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+ child: Padding(
+ padding: const EdgeInsets.all(10),
+ child: Row(
+ children: [
+ SizedBox(
+ width: 70,
+ height: 70,
+ child: ProductVisual(product: p, radius: 14, emojiSize: 34),
+ ),
+ const SizedBox(width: 12),
+ Expanded(
+ child: Column(
+ crossAxisAlignment: CrossAxisAlignment.start,
+ children: [
+ Text(
+ p.name,
+ maxLines: 1,
+ overflow: TextOverflow.ellipsis,
+ style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ Text(
+ '${dzd(p.price)} ${p.unit}',
+ style: const TextStyle(fontSize: 12, color: kMuted),
+ ),
+ const SizedBox(height: 4),
+ Row(
+ children: [
+ IconButton.outlined(
+ visualDensity: VisualDensity.compact,
+ iconSize: 18,
+ onPressed: () => cart.decrease(p),
+ icon: const Icon(Icons.remove),
+ ),
+ SizedBox(
+ width: 30,
+ child: Text(
+ '${line.qty}',
+ textAlign: TextAlign.center,
+ style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+ ),
+ ),
+ IconButton.outlined(
+ visualDensity: VisualDensity.compact,
+ iconSize: 18,
+ onPressed: () => cart.add(p),
+ icon: const Icon(Icons.add),
+ ),
+ ],
+ ),
+ ],
+ ),
+ ),
+ Column(
+ crossAxisAlignment: CrossAxisAlignment.end,
+ children: [
+ IconButton(
+ visualDensity: VisualDensity.compact,
+ tooltip: 'حذف',
+ onPressed: () => cart.remove(p),
+ icon: const Icon(Icons.delete_outline, color: Colors.red),
+ ),
+ Text(
+ dzd(line.total),
+ style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary),
+ ),
+ ],
+ ),
+ ],
+ ),
+ ),
+ );
+ }
 }
 
 // ============================================================
-//  تأكيد الطلب عبر واتساب
+// تأكيد الطلب عبر واتساب
 // ============================================================
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+ const CheckoutScreen({super.key});
 
-  @override
-  State<CheckoutScreen> createState() => _CheckoutScreenState();
+ @override
+ State<CheckoutScreen> createState() => _CheckoutScreenState();
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _phone = TextEditingController();
-  final _address = TextEditingController();
-  final _notes = TextEditingController();
-  DeliveryMethod _method = DeliveryMethod.pickup;
-  bool _sending = false;
-  int? _wilaya;
-  int? _commune; // 0 = بلدية أخرى (غير مدرجة)
-  DateTime? _selectedDate;
-  String _selectedSlot = 'صباحًا';
+ final _formKey = GlobalKey<FormState>();
+ final _name = TextEditingController();
+ final _phone = TextEditingController();
+ final _address = TextEditingController();
+ final _notes = TextEditingController();
+ DeliveryMethod _method = DeliveryMethod.pickup;
+ bool _sending = false;
+ int? _wilaya;
+ int? _commune; // 0 = بلدية أخرى (غير مدرجة)
+ DateTime? _selectedDate;
+ String _selectedSlot = 'صباحًا';
 
-  bool get _isDelivery => _method == DeliveryMethod.delivery;
-  bool get _needsZone => wilayasNotifier.value.isNotEmpty;
-  List<Commune> get _communes =>
-      communesNotifier.value.where((c) => c.wilayaCode == _wilaya).toList();
-  int? get _communeId => (_commune == null || _commune == 0) ? null : _commune;
-  int get _fee {
-    if (!_isDelivery) return 0;
-    if (_needsZone && _wilaya == null) return 0;
-    return feeFor(_wilaya, _communeId);
-  }
+ bool get _isDelivery => _method == DeliveryMethod.delivery;
+ bool get _needsZone => wilayasNotifier.value.isNotEmpty;
+ List<Commune> get _communes =>
+ communesNotifier.value.where((c) => c.wilayaCode == _wilaya).toList();
+ int? get _communeId => (_commune == null || _commune == 0) ? null : _commune;
+ int get _fee {
+ if (!_isDelivery) return 0;
+ if (_needsZone && _wilaya == null) return 0;
+ return feeFor(_wilaya, _communeId);
+ }
 
-  @override
-  void dispose() {
-    _name.dispose();
-    _phone.dispose();
-    _address.dispose();
-    _notes.dispose();
-    super.dispose();
-  }
+ @override
+ void dispose() {
+ _name.dispose();
+ _phone.dispose();
+ _address.dispose();
+ _notes.dispose();
+ super.dispose();
+ }
 
-  InputDecoration _dec(String label, IconData icon) => InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon),
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      );
+ InputDecoration _dec(String label, IconData icon) => InputDecoration(
+ labelText: label,
+ prefixIcon: Icon(icon),
+ filled: true,
+ fillColor: Colors.white,
+ border: OutlineInputBorder(
+ borderRadius: BorderRadius.circular(14),
+ borderSide: BorderSide.none,
+ ),
+ );
 
-  Future<void> _submit() async {
-    if (!storeIsOpen.value) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('عذرًا، المحل متوقف عن استقبال الطلبات مؤقتًا.')),
-      );
-      return;
-    }
-    if (_isDelivery && minDeliveryAmount.value > 0 && payableSubtotal < minDeliveryAmount.value) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('الحد الأدنى للتوصيل هو ${dzd(minDeliveryAmount.value)}. يمكنك اختيار الاستلام من المحل أو إضافة منتجات أخرى.'),
-        ),
-      );
-      return;
-    }
-    if (!_formKey.currentState!.validate()) return;
-    final nav = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final soldOut = cart.lines
-        .where((l) => products.any((x) => x.id == l.product.id && !x.inStock))
-        .map((l) => l.product.name)
-        .toList();
-    if (soldOut.isNotEmpty) {
-      messenger.clearSnackBars();
-      messenger.showSnackBar(
-        SnackBar(content: Text('نفدت الكمية: ${soldOut.join('، ')}. احذفه من السلة لإكمال الطلب.')),
-      );
-      return;
-    }
-    final name = _name.text.trim();
-    final phone = _phone.text.trim();
-    final address = _address.text.trim();
-    final baseNotes = _notes.text.trim();
-    final dateNote = _selectedDate == null
-        ? ''
-        : 'موعد الاستلام المفضّل: ${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day} ($_selectedSlot)';
-    final notes = [dateNote, baseNotes].where((e) => e.isNotEmpty).join(' | ');
-    var fullAddress = address;
-    if (_isDelivery && _needsZone) {
-      final parts = <String>['ولاية ${wilayaName(_wilaya) ?? ''}'];
-      final cn = communeName(_communeId);
-      if (cn != null) parts.add('بلدية $cn');
-      parts.add(address);
-      fullAddress = parts.join('، ');
-    }
-    final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+ Future<void> _submit() async {
+ if (!storeIsOpen.value) {
+ ScaffoldMessenger.of(context).showSnackBar(
+ const SnackBar(content: Text('عذرًا، المحل متوقف عن استقبال الطلبات مؤقتًا.')),
+ );
+ return;
+ }
+ if (_isDelivery && minDeliveryAmount.value > 0 && payableSubtotal < minDeliveryAmount.value) {
+ ScaffoldMessenger.of(context).showSnackBar(
+ SnackBar(
+ content: Text('الحد الأدنى للتوصيل هو ${dzd(minDeliveryAmount.value)}. يمكنك اختيار الاستلام من المحل أو إضافة منتجات أخرى.'),
+ ),
+ );
+ return;
+ }
+ if (!_formKey.currentState!.validate()) return;
+ final nav = Navigator.of(context);
+ final messenger = ScaffoldMessenger.of(context);
+ final soldOut = cart.lines
+ .where((l) => products.any((x) => x.id == l.product.id && !x.inStock))
+ .map((l) => l.product.name)
+ .toList();
+ if (soldOut.isNotEmpty) {
+ messenger.clearSnackBars();
+ messenger.showSnackBar(
+ SnackBar(content: Text('نفدت الكمية: ${soldOut.join('، ')}. احذفه من السلة لإكمال الطلب.')),
+ );
+ return;
+ }
+ final name = _name.text.trim();
+ final phone = _phone.text.trim();
+ final address = _address.text.trim();
+ final baseNotes = _notes.text.trim();
+ final dateNote = _selectedDate == null
+ ? ''
+ : 'موعد الاستلام المفضّل: ${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day} ($_selectedSlot)';
+ final notes = [dateNote, baseNotes].where((e) => e.isNotEmpty).join(' | ');
+ var fullAddress = address;
+ if (_isDelivery && _needsZone) {
+ final parts = <String>['ولاية ${wilayaName(_wilaya) ?? ''}'];
+ final cn = communeName(_communeId);
+ if (cn != null) parts.add('بلدية $cn');
+ parts.add(address);
+ fullAddress = parts.join('، ');
+ }
+ final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
 
-    // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
-    final localSubtotal = cart.total;
-    final localFee = _fee;
-    final localDiscount = discount.applied ? discount.amount : 0;
-    final localDiscountCode = discount.applied ? discount.code : '';
+ // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
+ final localSubtotal = cart.total;
+ final localFee = _fee;
+ final localDiscount = discount.applied ? discount.amount : 0;
+ final localDiscountCode = discount.applied ? discount.code : '';
 
-    setState(() => _sending = true);
-    final res = await placeOrder(
-      code: code,
-      name: name,
-      phone: phone,
-      method: _method,
-      address: fullAddress,
-      notes: notes,
-      wilayaCode: _isDelivery ? _wilaya : null,
-      communeId: _isDelivery ? _communeId : null,
-    );
-    if (res != null && res['ok'] == false) {
-      // رفض الخادم الطلب (مثلًا نفدت كمية منتج): لا نفتح واتساب
-      messenger.clearSnackBars();
-      messenger.showSnackBar(SnackBar(content: Text('${res['message']}')));
-      if (mounted) setState(() => _sending = false);
-      refreshData();
-      return;
-    }
-    final saved = res != null;
-    if (saved) await MyOrders.add(code, phone);
-    final subtotal = (res?['subtotal'] as num?)?.toInt() ?? localSubtotal;
-    final fee = (res?['delivery_fee'] as num?)?.toInt() ?? localFee;
-    final disc = (res?['discount'] as num?)?.toInt() ?? localDiscount;
-    final dcode = (res?['discount_code'] as String?) ?? localDiscountCode;
-    final total = (res?['total'] as num?)?.toInt() ?? (subtotal - disc + fee);
+ setState(() => _sending = true);
+ final res = await placeOrder(
+ code: code,
+ name: name,
+ phone: phone,
+ method: _method,
+ address: fullAddress,
+ notes: notes,
+ wilayaCode: _isDelivery ? _wilaya : null,
+ communeId: _isDelivery ? _communeId : null,
+ );
+ if (res != null && res['ok'] == false) {
+ // رفض الخادم الطلب (مثلًا نفدت كمية منتج): لا نفتح واتساب
+ messenger.clearSnackBars();
+ messenger.showSnackBar(SnackBar(content: Text('${res['message']}')));
+ if (mounted) setState(() => _sending = false);
+ refreshData();
+ return;
+ }
+ final saved = res != null;
+ if (saved) await MyOrders.add(code, phone);
+ final subtotal = (res?['subtotal'] as num?)?.toInt() ?? localSubtotal;
+ final fee = (res?['delivery_fee'] as num?)?.toInt() ?? localFee;
+ final disc = (res?['discount'] as num?)?.toInt() ?? localDiscount;
+ final dcode = (res?['discount_code'] as String?) ?? localDiscountCode;
+ final total = (res?['total'] as num?)?.toInt() ?? (subtotal - disc + fee);
 
-    final message = buildOrderMessage(
-      code: code,
-      name: name,
-      phone: phone,
-      method: _method,
-      address: fullAddress,
-      notes: notes,
-      subtotal: subtotal,
-      fee: fee,
-      discountAmount: disc,
-      discountCode: dcode,
-      total: total,
-    );
-    final ok = await openWhatsApp(messenger, message);
-    if (!saved && !ok) {
-      if (mounted) setState(() => _sending = false);
-      return;
-    }
-    cart.clear();
-    discount.clear();
-    nav.popUntil((route) => route.isFirst);
-    tabIndex.value = 0;
-    messenger.clearSnackBars();
-    messenger.showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 8),
-        content: Text(saved
-            ? 'تم تسجيل طلبك رقم $code'
-            : 'تم فتح واتساب، اضغط على إرسال لإتمام طلبك'),
-        action: saved
-            ? SnackBarAction(
-                label: 'تتبّع الطلب',
-                onPressed: () => tabIndex.value = 3,
-              )
-            : null,
-      ),
-    );
-  }
+ final message = buildOrderMessage(
+ code: code,
+ name: name,
+ phone: phone,
+ method: _method,
+ address: fullAddress,
+ notes: notes,
+ subtotal: subtotal,
+ fee: fee,
+ discountAmount: disc,
+ discountCode: dcode,
+ total: total,
+ );
+ final ok = await openWhatsApp(messenger, message);
+ if (!saved && !ok) {
+ if (mounted) setState(() => _sending = false);
+ return;
+ }
+ cart.clear();
+ discount.clear();
+ nav.popUntil((route) => route.isFirst);
+ tabIndex.value = 0;
+ messenger.clearSnackBars();
+ messenger.showSnackBar(
+ SnackBar(
+ duration: const Duration(seconds: 8),
+ content: Text(saved
+ ? 'تم تسجيل طلبك رقم $code'
+ : 'تم فتح واتساب، اضغط على إرسال لإتمام طلبك'),
+ action: saved
+ ? SnackBarAction(
+ label: 'تتبّع الطلب',
+ onPressed: () => tabIndex.value = 3,
+ )
+ : null,
+ ),
+ );
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    final lines = cart.lines;
-    return Scaffold(
-      appBar: AppBar(title: const Text('تأكيد الطلب')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const _SectionTitle('طريقة الاستلام'),
-            const SizedBox(height: 10),
-            SegmentedButton<DeliveryMethod>(
-              segments: const [
-                ButtonSegment(
-                  value: DeliveryMethod.pickup,
-                  label: Text('من المحل'),
-                  icon: Icon(Icons.storefront_outlined),
-                ),
-                ButtonSegment(
-                  value: DeliveryMethod.delivery,
-                  label: Text('توصيل'),
-                  icon: Icon(Icons.delivery_dining_outlined),
-                ),
-              ],
-              selected: {_method},
-              onSelectionChanged: (s) => setState(() => _method = s.first),
-            ),
-            const SizedBox(height: 22),
-            const _SectionTitle('بياناتك'),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _name,
-              textInputAction: TextInputAction.next,
-              decoration: _dec('الاسم الكامل', Icons.person_outline),
-              validator: (v) =>
-                  (v == null || v.trim().length < 2) ? 'أدخل اسمك' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              decoration: _dec('رقم الهاتف', Icons.phone_outlined),
-              validator: (v) {
-                final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-                return digits.length < 9 ? 'أدخل رقم هاتف صحيح' : null;
-              },
-            ),
-            const SizedBox(height: 12),
-            if (_method == DeliveryMethod.delivery) ...[
-              if (_needsZone) ...[
-                DropdownButtonFormField<int>(
-                  value: _wilaya,
-                  isExpanded: true,
-                  menuMaxHeight: 360,
-                  decoration: _dec('الولاية', Icons.map_outlined),
-                  items: [
-                    for (final w in wilayasNotifier.value)
-                      DropdownMenuItem(value: w.code, child: Text(w.name)),
-                  ],
-                  onChanged: (v) => setState(() {
-                    _wilaya = v;
-                    _commune = null;
-                  }),
-                  validator: (v) => v == null ? 'اختر الولاية' : null,
-                ),
-                const SizedBox(height: 12),
-                if (_wilaya != null && _communes.isNotEmpty) ...[
-                  DropdownButtonFormField<int>(
-                    key: ValueKey('commune-$_wilaya'),
-                    value: _commune,
-                    isExpanded: true,
-                    menuMaxHeight: 360,
-                    decoration: _dec('البلدية', Icons.location_city_outlined),
-                    items: [
-                      for (final c in _communes)
-                        DropdownMenuItem(value: c.id, child: Text(c.name)),
-                      const DropdownMenuItem(value: 0, child: Text('بلدية أخرى')),
-                    ],
-                    onChanged: (v) => setState(() => _commune = v),
-                    validator: (v) => v == null ? 'اختر البلدية' : null,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ],
-              TextFormField(
-                controller: _address,
-                textInputAction: TextInputAction.next,
-                decoration: _dec('عنوان التوصيل', Icons.location_on_outlined),
-                validator: (v) =>
-                    (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل' : null,
-              ),
-              const SizedBox(height: 12),
-            ],
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('موعد الاستلام المفضّل (اختياري)', style: TextStyle(fontWeight: FontWeight.bold, color: kBrown)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final now = DateTime.now();
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: _selectedDate ?? now,
-                              firstDate: now,
-                              lastDate: now.add(const Duration(days: 60)),
-                            );
-                            if (picked != null) setState(() => _selectedDate = picked);
-                          },
-                          icon: const Icon(Icons.event, size: 18),
-                          label: Text(
-                            _selectedDate == null
-                                ? 'اختر اليوم'
-                                : '\u200E${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day}\u200E',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      DropdownButton<String>(
-                        value: _selectedSlot,
-                        underline: const SizedBox.shrink(),
-                        items: const [
-                          DropdownMenuItem(value: 'صباحًا', child: Text('صباحًا')),
-                          DropdownMenuItem(value: 'مساءً', child: Text('مساءً')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _selectedSlot = v);
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _notes,
-              maxLines: 3,
-              decoration: _dec('ملاحظات (اختياري)', Icons.edit_note),
-            ),
-            const SizedBox(height: 22),
-            const _SectionTitle('ملخص الطلب'),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  for (final l in lines)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text('${l.product.name} × ${l.qty}')),
-                          Text(dzd(l.total)),
-                        ],
-                      ),
-                    ),
-                  if (_method == DeliveryMethod.delivery)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          const Expanded(child: Text('رسوم التوصيل')),
-                          Text(_needsZone && _wilaya == null ? 'اختر الولاية' : dzd(_fee)),
-                        ],
-                      ),
-                    ),
-                  if (discount.applied)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'الخصم (${discount.code})',
-                              style: const TextStyle(color: Color(0xFF2E7D32)),
-                            ),
-                          ),
-                          Text(
-                            '-${dzd(discount.amount)}',
-                            style: const TextStyle(color: Color(0xFF2E7D32)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const Divider(height: 20),
-                  Row(
-                    children: [
-                      const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
-                      const Spacer(),
-                      Text(
-                        (_isDelivery && _needsZone && _wilaya == null)
-                            ? '${dzd(payableSubtotal)} + التوصيل'
-                            : dzd(payableSubtotal + _fee),
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: kPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                backgroundColor: kWhatsApp,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: _sending ? null : _submit,
-              icon: const Icon(Icons.send),
-              label: const Text('إرسال الطلب عبر واتساب'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final lines = cart.lines;
+ return Scaffold(
+ appBar: AppBar(title: const Text('تأكيد الطلب')),
+ body: Form(
+ key: _formKey,
+ child: ListView(
+ padding: const EdgeInsets.all(16),
+ children: [
+ const _SectionTitle('طريقة الاستلام'),
+ const SizedBox(height: 10),
+ SegmentedButton<DeliveryMethod>(
+ segments: const [
+ ButtonSegment(
+ value: DeliveryMethod.pickup,
+ label: Text('من المحل'),
+ icon: Icon(Icons.storefront_outlined),
+ ),
+ ButtonSegment(
+ value: DeliveryMethod.delivery,
+ label: Text('توصيل'),
+ icon: Icon(Icons.delivery_dining_outlined),
+ ),
+ ],
+ selected: {_method},
+ onSelectionChanged: (s) => setState(() => _method = s.first),
+ ),
+ const SizedBox(height: 22),
+ const _SectionTitle('بياناتك'),
+ const SizedBox(height: 10),
+ TextFormField(
+ controller: _name,
+ textInputAction: TextInputAction.next,
+ decoration: _dec('الاسم الكامل', Icons.person_outline),
+ validator: (v) =>
+ (v == null || v.trim().length < 2) ? 'أدخل اسمك' : null,
+ ),
+ const SizedBox(height: 12),
+ TextFormField(
+ controller: _phone,
+ keyboardType: TextInputType.phone,
+ textInputAction: TextInputAction.next,
+ decoration: _dec('رقم الهاتف', Icons.phone_outlined),
+ validator: (v) {
+ final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+ return digits.length < 9 ? 'أدخل رقم هاتف صحيح' : null;
+ },
+ ),
+ const SizedBox(height: 12),
+ if (_method == DeliveryMethod.delivery) ...[
+ if (_needsZone) ...[
+ DropdownButtonFormField<int>(
+ value: _wilaya,
+ isExpanded: true,
+ menuMaxHeight: 360,
+ decoration: _dec('الولاية', Icons.map_outlined),
+ items: [
+ for (final w in wilayasNotifier.value)
+ DropdownMenuItem(value: w.code, child: Text(w.name)),
+ ],
+ onChanged: (v) => setState(() {
+ _wilaya = v;
+ _commune = null;
+ }),
+ validator: (v) => v == null ? 'اختر الولاية' : null,
+ ),
+ const SizedBox(height: 12),
+ if (_wilaya != null && _communes.isNotEmpty) ...[
+ DropdownButtonFormField<int>(
+ key: ValueKey('commune-$_wilaya'),
+ value: _commune,
+ isExpanded: true,
+ menuMaxHeight: 360,
+ decoration: _dec('البلدية', Icons.location_city_outlined),
+ items: [
+ for (final c in _communes)
+ DropdownMenuItem(value: c.id, child: Text(c.name)),
+ const DropdownMenuItem(value: 0, child: Text('بلدية أخرى')),
+ ],
+ onChanged: (v) => setState(() => _commune = v),
+ validator: (v) => v == null ? 'اختر البلدية' : null,
+ ),
+ const SizedBox(height: 12),
+ ],
+ ],
+ TextFormField(
+ controller: _address,
+ textInputAction: TextInputAction.next,
+ decoration: _dec('عنوان التوصيل', Icons.location_on_outlined),
+ validator: (v) =>
+ (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل' : null,
+ ),
+ const SizedBox(height: 12),
+ ],
+ const SizedBox(height: 10),
+ Container(
+ padding: const EdgeInsets.all(12),
+ decoration: BoxDecoration(
+ color: Colors.white,
+ borderRadius: BorderRadius.circular(14),
+ ),
+ child: Column(
+ crossAxisAlignment: CrossAxisAlignment.start,
+ children: [
+ const Text('موعد الاستلام المفضّل (اختياري)', style: TextStyle(fontWeight: FontWeight.bold, color: kBrown)),
+ const SizedBox(height: 8),
+ Row(
+ children: [
+ Expanded(
+ child: OutlinedButton.icon(
+ onPressed: () async {
+ final now = DateTime.now();
+ final picked = await showDatePicker(
+ context: context,
+ initialDate: _selectedDate ?? now,
+ firstDate: now,
+ lastDate: now.add(const Duration(days: 60)),
+ );
+ if (picked != null) setState(() => _selectedDate = picked);
+ },
+ icon: const Icon(Icons.event, size: 18),
+ label: Text(
+ _selectedDate == null
+ ? 'اختر اليوم'
+ : '\u200E${_selectedDate!.year}/${_selectedDate!.month}/${_selectedDate!.day}\u200E',
+ ),
+ ),
+ ),
+ const SizedBox(width: 8),
+ DropdownButton<String>(
+ value: _selectedSlot,
+ underline: const SizedBox.shrink(),
+ items: const [
+ DropdownMenuItem(value: 'صباحًا', child: Text('صباحًا')),
+ DropdownMenuItem(value: 'مساءً', child: Text('مساءً')),
+ ],
+ onChanged: (v) {
+ if (v != null) setState(() => _selectedSlot = v);
+ },
+ ),
+ ],
+ ),
+ ],
+ ),
+ ),
+ const SizedBox(height: 12),
+ TextFormField(
+ controller: _notes,
+ maxLines: 3,
+ decoration: _dec('ملاحظات (اختياري)', Icons.edit_note),
+ ),
+ const SizedBox(height: 22),
+ const _SectionTitle('ملخص الطلب'),
+ const SizedBox(height: 10),
+ Container(
+ padding: const EdgeInsets.all(14),
+ decoration: BoxDecoration(
+ color: Colors.white,
+ borderRadius: BorderRadius.circular(16),
+ ),
+ child: Column(
+ children: [
+ for (final l in lines)
+ Padding(
+ padding: const EdgeInsets.symmetric(vertical: 4),
+ child: Row(
+ children: [
+ Expanded(child: Text('${l.product.name} × ${l.qty}')),
+ Text(dzd(l.total)),
+ ],
+ ),
+ ),
+ if (_method == DeliveryMethod.delivery)
+ Padding(
+ padding: const EdgeInsets.symmetric(vertical: 4),
+ child: Row(
+ children: [
+ const Expanded(child: Text('رسوم التوصيل')),
+ Text(_needsZone && _wilaya == null ? 'اختر الولاية' : dzd(_fee)),
+ ],
+ ),
+ ),
+ if (discount.applied)
+ Padding(
+ padding: const EdgeInsets.symmetric(vertical: 4),
+ child: Row(
+ children: [
+ Expanded(
+ child: Text(
+ 'الخصم (${discount.code})',
+ style: const TextStyle(color: Color(0xFF2E7D32)),
+ ),
+ ),
+ Text(
+ '-${dzd(discount.amount)}',
+ style: const TextStyle(color: Color(0xFF2E7D32)),
+ ),
+ ],
+ ),
+ ),
+ const Divider(height: 20),
+ Row(
+ children: [
+ const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.bold)),
+ const Spacer(),
+ Text(
+ (_isDelivery && _needsZone && _wilaya == null)
+ ? '${dzd(payableSubtotal)} + التوصيل'
+ : dzd(payableSubtotal + _fee),
+ style: const TextStyle(
+ fontSize: 17,
+ fontWeight: FontWeight.bold,
+ color: kPrimary,
+ ),
+ ),
+ ],
+ ),
+ ],
+ ),
+ ),
+ const SizedBox(height: 22),
+ FilledButton.icon(
+ style: FilledButton.styleFrom(
+ minimumSize: const Size.fromHeight(54),
+ backgroundColor: kWhatsApp,
+ foregroundColor: Colors.white,
+ ),
+ onPressed: _sending ? null : _submit,
+ icon: const Icon(Icons.send),
+ label: const Text('إرسال الطلب عبر واتساب'),
+ ),
+ ],
+ ),
+ ),
+ );
+ }
 }
 
 // ============================================================
-//  معرض صور المنتج (عند وجود أكثر من صورة)
+// معرض صور المنتج (عند وجود أكثر من صورة)
 // ============================================================
 class ProductGallery extends StatefulWidget {
-  final Product product;
-  const ProductGallery({super.key, required this.product});
+ final Product product;
+ const ProductGallery({super.key, required this.product});
 
-  @override
-  State<ProductGallery> createState() => _ProductGalleryState();
+ @override
+ State<ProductGallery> createState() => _ProductGalleryState();
 }
 
 class _ProductGalleryState extends State<ProductGallery> {
-  int _page = 0;
+ int _page = 0;
 
-  @override
-  Widget build(BuildContext context) {
-    final imgs = widget.product.images;
-    return Stack(
-      children: [
-        PageView.builder(
-          itemCount: imgs.length,
-          onPageChanged: (i) => setState(() => _page = i),
-          itemBuilder: (_, i) => ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: ColoredBox(
-              color: widget.product.color,
-              child: Image.network(
-                imgs[i],
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity,
-                errorBuilder: (_, __, ___) => Center(
-                  child: Text(widget.product.emoji, style: const TextStyle(fontSize: 110)),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: 10,
-          left: 0,
-          right: 0,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < imgs.length; i++)
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == _page ? 18 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: i == _page ? kPrimary : Colors.white,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ final imgs = widget.product.images;
+ return Stack(
+ children: [
+ PageView.builder(
+ itemCount: imgs.length,
+ onPageChanged: (i) => setState(() => _page = i),
+ itemBuilder: (_, i) => ClipRRect(
+ borderRadius: BorderRadius.circular(26),
+ child: ColoredBox(
+ color: widget.product.color,
+ child: Image.network(
+ imgs[i],
+ fit: BoxFit.cover,
+ width: double.infinity,
+ height: double.infinity,
+ errorBuilder: (_, __, ___) => Center(
+ child: Text(widget.product.emoji, style: const TextStyle(fontSize: 110)),
+ ),
+ ),
+ ),
+ ),
+ ),
+ Positioned(
+ bottom: 10,
+ left: 0,
+ right: 0,
+ child: Row(
+ mainAxisAlignment: MainAxisAlignment.center,
+ children: [
+ for (var i = 0; i < imgs.length; i++)
+ Container(
+ margin: const EdgeInsets.symmetric(horizontal: 3),
+ width: i == _page ? 18 : 7,
+ height: 7,
+ decoration: BoxDecoration(
+ color: i == _page ? kPrimary : Colors.white,
+ borderRadius: BorderRadius.circular(4),
+ ),
+ ),
+ ],
+ ),
+ ),
+ ],
+ );
+ }
 }
 
 // ============================================================
-//  العروض في الصفحة الرئيسية + خانة كود الخصم في السلة
+// العروض في الصفحة الرئيسية + خانة كود الخصم في السلة
 // ============================================================
 class _OffersSection extends StatelessWidget {
-  const _OffersSection();
+ const _OffersSection();
 
-  String _codeSubtitle(Map<String, dynamic> o) {
-    final code = '${o['code']}';
-    var t = 'استخدم الكود: \u200E$code\u200E';
-    final ends = DateTime.tryParse('${o['ends_at'] ?? ''}')?.toLocal();
-    if (ends != null) {
-      t += '  (حتى \u200E${ends.year}/${ends.month}/${ends.day}\u200E)';
-    }
-    return t;
-  }
+ String _codeSubtitle(Map<String, dynamic> o) {
+ final code = '${o['code']}';
+ var t = 'استخدم الكود: \u200E$code\u200E';
+ final ends = DateTime.tryParse('${o['ends_at'] ?? ''}')?.toLocal();
+ if (ends != null) {
+ t += ' (حتى \u200E${ends.year}/${ends.month}/${ends.day}\u200E)';
+ }
+ return t;
+ }
 
-  String _offerTitle(Map<String, dynamic> o) {
-    final customTitle = '${o['title'] ?? ''}'.trim();
-    if (customTitle.isNotEmpty) return customTitle;
-    final v = (o['value'] as num).toInt();
-    final off = o['type'] == 'percent' ? '$v%' : dzd(v);
-    return 'استفد من خصم $off الآن!';
-  }
+ String _offerTitle(Map<String, dynamic> o) {
+ final customTitle = '${o['title'] ?? ''}'.trim();
+ if (customTitle.isNotEmpty) return customTitle;
+ final v = (o['value'] as num).toInt();
+ final off = o['type'] == 'percent' ? '$v%' : dzd(v);
+ return 'استفد من خصم $off الآن!';
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<Map<String, dynamic>>>(
-      valueListenable: offersNotifier,
-      builder: (context, offers, _) {
-        if (offers.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _SectionTitle('العروض والتخفيضات'),
-            const SizedBox(height: 8),
-            for (final o in offers)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: kPrimarySoft,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: ListTile(
-                  leading: const Text('🎉', style: TextStyle(fontSize: 28)),
-                  title: Text(
-                    _offerTitle(o),
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
-                  ),
-                  subtitle: Text(_codeSubtitle(o)),
-                  trailing: OutlinedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: '${o['code']}'));
-                      final m = ScaffoldMessenger.of(context);
-                      m.clearSnackBars();
-                      m.showSnackBar(
-                        SnackBar(
-                          content: Text('تم نسخ الكود ${o['code']} بنجاح'),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy, size: 15, color: kPrimary),
-                    label: const Text(
-                      'نسخ',
-                      style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: kPrimary, width: 1.2),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 14),
-          ],
-        );
-      },
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return ValueListenableBuilder<List<Map<String, dynamic>>>(
+ valueListenable: offersNotifier,
+ builder: (context, offers, _) {
+ if (offers.isEmpty) return const SizedBox.shrink();
+ return Column(
+ crossAxisAlignment: CrossAxisAlignment.start,
+ children: [
+ const _SectionTitle('العروض والتخفيضات'),
+ const SizedBox(height: 8),
+ for (final o in offers)
+ Container(
+ margin: const EdgeInsets.only(bottom: 8),
+ decoration: BoxDecoration(
+ color: kPrimarySoft,
+ borderRadius: BorderRadius.circular(18),
+ ),
+ child: ListTile(
+ leading: const Text('🎉', style: TextStyle(fontSize: 28)),
+ title: Text(
+ _offerTitle(o),
+ style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+ ),
+ subtitle: Text(_codeSubtitle(o)),
+ trailing: OutlinedButton.icon(
+ onPressed: () {
+ Clipboard.setData(ClipboardData(text: '${o['code']}'));
+ final m = ScaffoldMessenger.of(context);
+ m.clearSnackBars();
+ m.showSnackBar(
+ SnackBar(
+ content: Text('تم نسخ الكود ${o['code']} بنجاح'),
+ behavior: SnackBarBehavior.floating,
+ ),
+ );
+ },
+ icon: const Icon(Icons.copy, size: 15, color: kPrimary),
+ label: const Text(
+ 'نسخ',
+ style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+ ),
+ style: OutlinedButton.styleFrom(
+ backgroundColor: Colors.white,
+ side: const BorderSide(color: kPrimary, width: 1.2),
+ shape: RoundedRectangleBorder(
+ borderRadius: BorderRadius.circular(10),
+ ),
+ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+ visualDensity: VisualDensity.compact,
+ ),
+ ),
+ ),
+ ),
+ const SizedBox(height: 14),
+ ],
+ );
+ },
+ );
+ }
 }
 
 class _DiscountBox extends StatefulWidget {
-  const _DiscountBox();
+ const _DiscountBox();
 
-  @override
-  State<_DiscountBox> createState() => _DiscountBoxState();
+ @override
+ State<_DiscountBox> createState() => _DiscountBoxState();
 }
 
 class _DiscountBoxState extends State<_DiscountBox> {
-  final TextEditingController _controller = TextEditingController();
+ final TextEditingController _controller = TextEditingController();
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+ @override
+ void dispose() {
+ _controller.dispose();
+ super.dispose();
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: discount,
-      builder: (context, _) {
-        if (discount.applied) {
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F5E9),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.local_offer, color: Color(0xFF2E7D32), size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'مبروك! وفّرت ${dzd(discount.amount)} بالكود ${discount.code}',
-                    style: const TextStyle(
-                      color: Color(0xFF2E7D32),
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    _controller.clear();
-                    discount.clear();
-                  },
-                  child: const Text('إزالة'),
-                ),
-              ],
-            ),
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(
-                      hintText: 'كود الخصم',
-                      isDense: true,
-                      filled: true,
-                      fillColor: kCream,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: discount.loading ? null : () => discount.apply(_controller.text),
-                  child: discount.loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('تطبيق'),
-                ),
-              ],
-            ),
-            if (discount.message.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  discount.message,
-                  style: const TextStyle(fontSize: 12, color: Colors.red),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return ListenableBuilder(
+ listenable: discount,
+ builder: (context, _) {
+ if (discount.applied) {
+ return Container(
+ padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+ decoration: BoxDecoration(
+ color: const Color(0xFFE8F5E9),
+ borderRadius: BorderRadius.circular(14),
+ ),
+ child: Row(
+ children: [
+ const Icon(Icons.local_offer, color: Color(0xFF2E7D32), size: 20),
+ const SizedBox(width: 8),
+ Expanded(
+ child: Text(
+ 'مبروك! وفّرت ${dzd(discount.amount)} بالكود ${discount.code}',
+ style: const TextStyle(
+ color: Color(0xFF2E7D32),
+ fontWeight: FontWeight.bold,
+ ),
+ ),
+ ),
+ TextButton(
+ onPressed: () {
+ _controller.clear();
+ discount.clear();
+ },
+ child: const Text('إزالة'),
+ ),
+ ],
+ ),
+ );
+ }
+ return Column(
+ crossAxisAlignment: CrossAxisAlignment.start,
+ children: [
+ Row(
+ children: [
+ Expanded(
+ child: TextField(
+ controller: _controller,
+ textCapitalization: TextCapitalization.characters,
+ decoration: InputDecoration(
+ hintText: 'كود الخصم',
+ isDense: true,
+ filled: true,
+ fillColor: kCream,
+ border: OutlineInputBorder(
+ borderRadius: BorderRadius.circular(12),
+ borderSide: BorderSide.none,
+ ),
+ ),
+ ),
+ ),
+ const SizedBox(width: 8),
+ FilledButton(
+ onPressed: discount.loading ? null : () => discount.apply(_controller.text),
+ child: discount.loading
+ ? const SizedBox(
+ width: 18,
+ height: 18,
+ child: CircularProgressIndicator(strokeWidth: 2),
+ )
+ : const Text('تطبيق'),
+ ),
+ ],
+ ),
+ if (discount.message.isNotEmpty)
+ Padding(
+ padding: const EdgeInsets.only(top: 4),
+ child: Text(
+ discount.message,
+ style: const TextStyle(fontSize: 12, color: Colors.red),
+ ),
+ ),
+ ],
+ );
+ },
+ );
+ }
 }
 
 
 // ============================================================
-//  بانر الصفحة الرئيسية (قابل للتحكم من لوحة الإدارة)
+// بانر الصفحة الرئيسية (قابل للتحكم من لوحة الإدارة)
 // ============================================================
 class _HeroBanners extends StatefulWidget {
-  const _HeroBanners();
+ const _HeroBanners();
 
-  @override
-  State<_HeroBanners> createState() => _HeroBannersState();
+ @override
+ State<_HeroBanners> createState() => _HeroBannersState();
 }
 
 class _HeroBannersState extends State<_HeroBanners> {
-  final PageController _controller = PageController();
-  Timer? _timer;
-  int _page = 0;
+ final PageController _controller = PageController();
+ Timer? _timer;
+ int _page = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-      final n = bannersNotifier.value.length;
-      if (n < 2 || !_controller.hasClients) return;
-      final cur = _page >= n ? 0 : _page;
-      _controller.animateToPage(
-        (cur + 1) % n,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeInOut,
-      );
-    });
-  }
+ @override
+ void initState() {
+ super.initState();
+ _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+ final n = bannersNotifier.value.length;
+ if (n < 2 || !_controller.hasClients) return;
+ final cur = _page >= n ? 0 : _page;
+ _controller.animateToPage(
+ (cur + 1) % n,
+ duration: const Duration(milliseconds: 450),
+ curve: Curves.easeInOut,
+ );
+ });
+ }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
+ @override
+ void dispose() {
+ _timer?.cancel();
+ _controller.dispose();
+ super.dispose();
+ }
 
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<Map<String, dynamic>>>(
-      valueListenable: bannersNotifier,
-      builder: (context, list, _) {
-        if (list.isEmpty) return const HeroBannerCard();
-        final cur = _page >= list.length ? 0 : _page;
-        return Column(
-          children: [
-            SizedBox(
-              height: 212,
-              child: PageView.builder(
-                controller: _controller,
-                itemCount: list.length,
-                onPageChanged: (i) => setState(() => _page = i),
-                itemBuilder: (_, i) => HeroBannerCard(banner: list[i]),
-              ),
-            ),
-            if (list.length > 1) ...[
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < list.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: i == cur ? 18 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: i == cur ? kPrimary : Colors.black12,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
+ @override
+ Widget build(BuildContext context) {
+ return ValueListenableBuilder<List<Map<String, dynamic>>>(
+ valueListenable: bannersNotifier,
+ builder: (context, list, _) {
+ if (list.isEmpty) return const HeroBannerCard();
+ final cur = _page >= list.length ? 0 : _page;
+ return Column(
+ children: [
+ SizedBox(
+ height: 212,
+ child: PageView.builder(
+ controller: _controller,
+ itemCount: list.length,
+ onPageChanged: (i) => setState(() => _page = i),
+ itemBuilder: (_, i) => HeroBannerCard(banner: list[i]),
+ ),
+ ),
+ if (list.length > 1) ...[
+ const SizedBox(height: 8),
+ Row(
+ mainAxisAlignment: MainAxisAlignment.center,
+ children: [
+ for (var i = 0; i < list.length; i++)
+ AnimatedContainer(
+ duration: const Duration(milliseconds: 250),
+ margin: const EdgeInsets.symmetric(horizontal: 3),
+ width: i == cur ? 18 : 6,
+ height: 6,
+ decoration: BoxDecoration(
+ color: i == cur ? kPrimary : Colors.black12,
+ borderRadius: BorderRadius.circular(3),
+ ),
+ ),
+ ],
+ ),
+ ],
+ ],
+ );
+ },
+ );
+ }
 }
-
-/// بطاقة البانر. بلا بيانات (banner == null) تظهر البطاقة الافتراضية للمتجر.
+/// بطاقة البانر. بلا بيانات (banner == null) تظهر صورة البانر الافتراضية للمتجر.
 class HeroBannerCard extends StatelessWidget {
   final Map<String, dynamic>? banner;
   final bool interactive;
@@ -2366,18 +2318,65 @@ class HeroBannerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final b = banner;
-    final colors = kBannerThemes[b?['theme']] ?? kBannerThemes['pink']!;
-    final title = b == null ? 'أشهى الحلويات\nلكل مناسباتك' : '${b['title'] ?? ''}';
-    final subtitle = b == null ? '' : '${b['subtitle'] ?? ''}'.trim();
-    final rawEmoji = b == null ? '🍰' : '${b['emoji'] ?? ''}'.trim();
+
+    // إذا لم توجد بانرات مخصصة من لوحة الإدارة، نعرض صورة البانر الاحترافية الجديدة
+    if (b == null) {
+      return GestureDetector(
+        onTap: !interactive
+            ? null
+            : () {
+                categoryFilter.value = 'الكل';
+                tabIndex.value = 1;
+              },
+        child: Container(
+          width: double.infinity,
+          height: 195,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(26),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1F000000),
+                blurRadius: 10,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: Image.asset(
+              'assets/images/banner.jpg',
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                color: kPrimary,
+                alignment: Alignment.center,
+                child: const Text(
+                  'أشهى الحلويات لكل مناسباتك',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // البانرات الديناميكية القادمة من لوحة التحكم (Supabase)
+    final colors = kBannerThemes[b['theme']] ?? kBannerThemes['pink']!;
+    final title = '${b['title'] ?? ''}';
+    final subtitle = '${b['subtitle'] ?? ''}'.trim();
+    final rawEmoji = '${b['emoji'] ?? ''}'.trim();
     final emoji = rawEmoji.isEmpty ? '🎉' : rawEmoji;
-    final buttonLabel = b == null ? 'تسوّق الآن' : '${b['button_label'] ?? ''}'.trim();
-    final category = b == null ? '' : '${b['category'] ?? ''}'.trim();
-    final code = b == null ? '' : '${b['code'] ?? ''}'.trim();
+    final buttonLabel = '${b['button_label'] ?? ''}'.trim();
+    final category = '${b['category'] ?? ''}'.trim();
+    final code = '${b['code'] ?? ''}'.trim();
 
     return Container(
-      padding: EdgeInsets.all(b == null ? 22 : 18),
-      margin: b == null ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(
@@ -2394,20 +2393,13 @@ class HeroBannerCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (b == null) ...[
-                  const Text(
-                    'Sweet Corner',
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
-                ],
                 Text(
                   title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Colors.white,
-                    fontSize: b == null ? 24 : 22,
+                    fontSize: 22,
                     fontWeight: FontWeight.bold,
                     height: 1.3,
                   ),
@@ -2418,11 +2410,15 @@ class HeroBannerCard extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
                   ),
                 ],
                 if (buttonLabel.isNotEmpty || code.isNotEmpty) ...[
-                  SizedBox(height: b == null ? 14 : 10),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -2437,7 +2433,8 @@ class HeroBannerCard extends StatelessWidget {
                           onPressed: !interactive
                               ? () {}
                               : () {
-                                  categoryFilter.value = category.isEmpty ? 'الكل' : category;
+                                  categoryFilter.value =
+                                      category.isEmpty ? 'الكل' : category;
                                   tabIndex.value = 1;
                                 },
                           child: Text(buttonLabel),
@@ -2451,10 +2448,15 @@ class HeroBannerCard extends StatelessWidget {
                                   Clipboard.setData(ClipboardData(text: code));
                                   final m = ScaffoldMessenger.of(context);
                                   m.clearSnackBars();
-                                  m.showSnackBar(SnackBar(content: Text('تم نسخ الكود $code')));
+                                  m.showSnackBar(
+                                    SnackBar(content: Text('تم نسخ الكود $code')),
+                                  );
                                 },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               border: Border.all(color: Colors.white70),
                               borderRadius: BorderRadius.circular(20),
@@ -2471,7 +2473,11 @@ class HeroBannerCard extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                const Icon(Icons.copy, size: 14, color: Colors.white70),
+                                const Icon(
+                                  Icons.copy,
+                                  size: 14,
+                                  color: Colors.white70,
+                                ),
                               ],
                             ),
                           ),
@@ -2483,71 +2489,8 @@ class HeroBannerCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(emoji, style: TextStyle(fontSize: b == null ? 72 : 60)),
+          Text(emoji, style: const TextStyle(fontSize: 60)),
         ],
-      ),
-    );
-  }
-}
-
-
-class _QuickFeatureCard extends StatelessWidget {
-  final String emoji;
-  final String title;
-  final String subtitle;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _QuickFeatureCard({
-    required this.emoji,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Text(emoji, style: const TextStyle(fontSize: 28)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: kBrown,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: kMuted),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_left, size: 18, color: kMuted),
-            ],
-          ),
-        ),
       ),
     );
   }
