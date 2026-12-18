@@ -2382,6 +2382,50 @@ class _AdminDeliveryScreenState extends State<AdminDeliveryScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                  child: Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    margin: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: minDeliveryAmount,
+                      builder: (context, minAmt, _) => ListTile(
+                        leading: const Icon(Icons.shopping_bag_outlined, color: kPrimary),
+                        title: const Text(
+                          'الحد الأدنى للتوصيل',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: const Text('اتركه 0 لإلغاء الحد الأدنى'),
+                        trailing: Text(
+                          minAmt == 0 ? 'بلا حد' : dzd(minAmt),
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary),
+                        ),
+                        onTap: () async {
+                          final res = await _askFee(
+                            context,
+                            'الحد الأدنى للتوصيل (د.ج)',
+                            minAmt,
+                            allowDefault: false,
+                          );
+                          if (res == null || !mounted) return;
+                          final v = int.tryParse(res) ?? 0;
+                          try {
+                            await db.from('settings').upsert({'key': 'min_delivery_amount', 'value': '$v'});
+                            minDeliveryAmount.value = v;
+                            if (mounted) {
+                              setState(() {});
+                              _toast(context, 'تم حفظ الحد الأدنى للتوصيل');
+                            }
+                          } catch (_) {
+                            if (mounted) _toast(context, 'تعذّر الحفظ.');
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                   child: TextField(
                     onChanged: (v) => setState(() => _query = v.trim()),
                     decoration: InputDecoration(
