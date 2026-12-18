@@ -290,7 +290,7 @@ class AdminHome extends StatelessWidget {
           ),
           _AdminTile(
             icon: Icons.calculate_outlined,
-            title: 'حاسبة الحلواني',
+            title: 'حاسبة ركن الحلويات',
             subtitle: 'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const BakerCalculatorScreen()),
