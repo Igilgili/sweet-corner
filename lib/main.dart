@@ -9,12 +9,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'admin.dart';
 import 'live.dart';
 import 'reviews.dart';
+import 'extras.dart';
 import 'tracking.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
+const String kAppVersion = '1.0.0';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -725,6 +727,9 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     tabIndex.addListener(_onTabChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateChecker.listen(context);
+    });
   }
 
   @override
@@ -1068,6 +1073,48 @@ class HomeScreen extends StatelessWidget {
               for (final p in products.take(6))
                 SizedBox(width: 165, child: ProductCard(product: p)),
             ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // أدوات ذكية ومميزة للزبائن
+        const _SectionTitle('أدوات مميزة لك ✨'),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickFeatureCard(
+                emoji: '🧮',
+                title: 'حاسبة المناسبات',
+                subtitle: 'احسب الكمية والسعر',
+                color: const Color(0xFFFFF3E0),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const EventCalculatorScreen()),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _QuickFeatureCard(
+                emoji: '🎁',
+                title: 'علبة مخصصة',
+                subtitle: 'كوّن تشكيلتك بنفسك',
+                color: const Color(0xFFF3E5F5),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BoxMixScreen()),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _QuickFeatureCard(
+          emoji: '🤖',
+          title: 'مساعد اختيار الحلويات حسب الميزانية',
+          subtitle: 'أخبرنا بميزانيتك وسنقترح عليك تشكيلة جاهزة فورًا',
+          color: const Color(0xFFE3F2FD),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SweetAssistantScreen()),
           ),
         ),
         const SizedBox(height: 18),
@@ -2438,6 +2485,69 @@ class HeroBannerCard extends StatelessWidget {
           const SizedBox(width: 8),
           Text(emoji, style: TextStyle(fontSize: b == null ? 72 : 60)),
         ],
+      ),
+    );
+  }
+}
+
+
+class _QuickFeatureCard extends StatelessWidget {
+  final String emoji;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickFeatureCard({
+    required this.emoji,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 28)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: kBrown,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: kMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_left, size: 18, color: kMuted),
+            ],
+          ),
+        ),
       ),
     );
   }
