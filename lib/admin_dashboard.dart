@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'admin.dart';
+import 'extras.dart';
 import 'main.dart';
 
 // ============================================================
@@ -528,7 +529,16 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
     }).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الطلبات')),
+      appBar: AppBar(
+        title: const Text('الطلبات'),
+        actions: [
+          IconButton(
+            tooltip: 'تصدير CSV',
+            icon: const Icon(Icons.download_outlined),
+            onPressed: _rows.isEmpty ? null : () => exportOrdersCsv(context, _rows),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
