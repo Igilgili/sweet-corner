@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'admin.dart';
+import 'baker_calculator.dart';
 import 'extras.dart';
 import 'main.dart';
 
@@ -442,6 +443,12 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               'البانرات والعروض الموسمية',
               'ما يظهر أعلى الصفحة الرئيسية، مع جدولة البداية والنهاية',
               () => const AdminBannersScreen(),
+            ),
+            _tile(
+              Icons.calculate_outlined,
+              'حاسبة الحلواني',
+              'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
+              () => const BakerCalculatorScreen(),
             ),
             _tile(
               Icons.delivery_dining_outlined,
