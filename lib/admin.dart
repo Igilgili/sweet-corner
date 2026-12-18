@@ -242,7 +242,7 @@ class AdminHome extends StatelessWidget {
           _AdminTile(
             icon: Icons.cake_outlined,
             title: 'المنتجات',
-            subtitle: 'إضافة وتعديل وحذف وإخفاء المنتجات والصور',
+            subtitle: 'إضافة وتعديل وحذف وإخفاء المنتجات والصور والكميات',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminProductsScreen()),
             ),
@@ -437,6 +437,12 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                       itemBuilder: (_, i) {
                         final r = _rows[i];
                         final active = r['is_active'] == true;
+                        final stockQty = (r['stock_quantity'] as num?)?.toInt() ?? -1;
+                        final stockText = stockQty == 0
+                            ? ' · غير متوفر (0)'
+                            : stockQty > 0
+                                ? ' · متوفر: $stockQty'
+                                : '';
                         return Card(
                           elevation: 0,
                           color: Colors.white,
@@ -456,7 +462,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             subtitle: Text(
                               '${dzd((r['price'] as num).toInt())} · ${r['category']}'
                               '${active ? '' : ' · مخفي'}'
-                              '${r['in_stock'] == false ? ' · نفدت الكمية' : ''}',
+                              '$stockText'
+                              '${(r['in_stock'] == false && stockQty != 0) ? ' · نفدت الكمية' : ''}',
                             ),
                             trailing: Switch(
                               value: active,
@@ -488,6 +495,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   late final TextEditingController _name;
   late final TextEditingController _desc;
   late final TextEditingController _price;
+  late final TextEditingController _stock;
   late final TextEditingController _emoji;
   late String _category;
   late String _unit;
@@ -507,6 +515,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _name = TextEditingController(text: (r?['name'] ?? '') as String);
     _desc = TextEditingController(text: (r?['description'] ?? '') as String);
     _price = TextEditingController(text: r == null ? '' : '${r['price']}');
+    _stock = TextEditingController(
+      text: r == null ? '-1' : '${(r['stock_quantity'] as num?)?.toInt() ?? -1}',
+    );
     _emoji = TextEditingController(text: (r?['emoji'] ?? '🍰') as String);
     _category = (r?['category'] as String?) ??
         (categories.isNotEmpty ? categories.first.name : 'عام');
@@ -523,6 +534,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _name.dispose();
     _desc.dispose();
     _price.dispose();
+    _stock.dispose();
     _emoji.dispose();
     super.dispose();
   }
@@ -567,6 +579,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     final emoji = _emoji.text.trim().isEmpty ? '🍰' : _emoji.text.trim();
+    final stockQty = int.tryParse(_stock.text.trim()) ?? -1;
+    final effectiveInStock = stockQty == 0 ? false : _inStock;
     final data = {
       'name': _name.text.trim(),
       'category': _category,
@@ -576,7 +590,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       'emoji': emoji,
       'color': _color,
       'images': _images,
-      'in_stock': _inStock,
+      'stock_quantity': stockQty,
+      'in_stock': effectiveInStock,
       'is_active': _active,
     };
     try {
@@ -748,6 +763,17 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              controller: _stock,
+              keyboardType: const TextInputType.numberWithOptions(signed: true),
+              decoration: _decoration(
+                'الكمية المتوفرة (-1 مفتوح، 0 غير متوفر)',
+                Icons.inventory_2_outlined,
+              ),
+              validator: (v) =>
+                  int.tryParse((v ?? '').trim()) == null ? 'أدخل رقمًا صحيحًا' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
               controller: _emoji,
               decoration: _decoration('رمز تعبيري (يظهر إن لم توجد صورة)', Icons.emoji_emotions_outlined),
             ),
@@ -866,7 +892,6 @@ String _two(int n) => n.toString().padLeft(2, '0');
 String _fmtDate(String? iso) {
   final d = DateTime.tryParse(iso ?? '')?.toLocal();
   if (d == null) return '';
-  // علامات LRM تمنع انقلاب ترتيب الأرقام في الواجهة العربية
   return '\u200E${d.year}/${_two(d.month)}/${_two(d.day)}\u200E  \u200E${_two(d.hour)}:${_two(d.minute)}\u200E';
 }
 
@@ -1122,7 +1147,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   Future<void> _setStatus(String s) async {
     if (s == _status || _busy) return;
 
-    // طلب تأكيد عند التسليم أو الإلغاء
     if (s == 'delivered' || s == 'cancelled') {
       final isCancel = s == 'cancelled';
       final ok = await showDialog<bool>(
@@ -2014,7 +2038,6 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
         final old = row['name'] as String;
         await db.from('categories').update({'name': name, 'emoji': emoji}).eq('id', row['id']);
         if (old != name) {
-          // المنتجات تحمل اسم القسم، فنحدّثها لتبقى مرتبطة بالقسم
           await db.from('products').update({'category': name}).eq('category', old);
         }
       }
@@ -2274,7 +2297,6 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
 //  التوصيل: السعر الافتراضي + الولايات + البلديات
 // ============================================================
 
-/// يعيد '' لـ "الافتراضي"، أو أرقامًا للسعر، أو null عند الإلغاء.
 Future<String?> _askFee(
   BuildContext context,
   String title,
