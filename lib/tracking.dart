@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'invoice.dart';
 import 'main.dart';
+import 'push.dart';
 
 // ============================================================
 //  تتبّع الطلب للزبون: تبويب "طلباتي" + التتبّع برقم الطلب والهاتف
@@ -121,6 +122,7 @@ class MyOrders {
       list.removeWhere((e) => (jsonDecode(e) as Map)['code'] == code);
       list.insert(0, jsonEncode({'code': code, 'phone': phone}));
       await p.setStringList(_key, list.take(30).toList());
+      linkOrder(code, phone);
     } catch (_) {}
   }
 

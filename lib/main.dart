@@ -13,6 +13,7 @@ import 'reviews.dart';
 import 'tracking.dart';
 import 'bakery_calculator.dart';
 import 'events.dart';
+import 'bell.dart';
 import 'push.dart';
 
 // ============================================================
@@ -759,6 +760,7 @@ class _MainShellState extends State<MainShell> {
           child: Text(_titles[tabIndex.value]),
         ),
         actions: [
+          const BellButton(),
           IconButton(
             tooltip: 'طلبية مناسبة',
             icon: const Icon(Icons.celebration_outlined),

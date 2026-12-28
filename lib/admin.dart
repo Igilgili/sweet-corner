@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'admin_dashboard.dart';
 import 'baker_calculator.dart';
 import 'events.dart';
+import 'bell.dart';
 import 'invoice.dart';
 import 'main.dart';
 import 'push.dart';
@@ -266,6 +267,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'طلبات الأعراس والحفلات وتحديد السعر',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminEventsScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.notifications_active_outlined,
+            title: 'إرسال إعلان',
+            subtitle: 'تنبيه لكل الزبائن: عروض أو تحديث التطبيق',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminAnnounceScreen()),
             ),
           ),
           _AdminTile(

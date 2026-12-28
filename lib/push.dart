@@ -3,9 +3,13 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import 'main.dart';
+import 'tracking.dart';
 
 // لعرض الإشعار أثناء فتح التطبيق
 final GlobalKey<ScaffoldMessengerState> pushMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+// يتغير عند وصول إشعار ليتحدث الجرس
+final ValueNotifier<int> pushTick = ValueNotifier<int>(0);
 
 const FirebaseOptions _options = FirebaseOptions(
   apiKey: 'AIzaSyCRgrms369dMUI9EDoTeWdktfifyiaeeV0',
@@ -14,37 +18,74 @@ const FirebaseOptions _options = FirebaseOptions(
   projectId: 'sweet-corner-2e58f',
 );
 
-bool _listening = false;
+Future<void>? _ready;
+bool _isAdmin = false;
 
-Future<void> _save(String token) async {
-  await db.from('admin_devices').upsert({'token': token});
-}
+Future<void> _init() => _ready ??= () async {
+      try {
+        if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: _options);
+        final fm = FirebaseMessaging.instance;
+        await fm.requestPermission();
+        FirebaseMessaging.onMessage.listen((m) {
+          pushTick.value++;
+          final n = m.notification;
+          if (n == null) return;
+          pushMessengerKey.currentState?.showSnackBar(
+            SnackBar(content: Text('${n.title ?? ''}\n${n.body ?? ''}')),
+          );
+        });
+        fm.onTokenRefresh.listen((_) {
+          if (_isAdmin) registerAdminPush();
+          initCustomerPush();
+        });
+      } catch (e) {
+        _ready = null;
+        rethrow;
+      }
+    }();
 
-/// يُستدعى بعد دخول المدير: يسجّل هذا الهاتف لاستقبال الإشعارات
-Future<void> registerAdminPush() async {
+/// ربط طلبية بهذا الهاتف لتصله تحديثات حالتها
+Future<void> linkOrder(String code, String phone) async {
+  if (!cloudReady) return;
   try {
-    if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: _options);
-    final fm = FirebaseMessaging.instance;
-    await fm.requestPermission();
-    final token = await fm.getToken();
-    if (token != null) await _save(token);
-    if (_listening) return;
-    _listening = true;
-    fm.onTokenRefresh.listen((t) => _save(t).catchError((_) {}));
-    FirebaseMessaging.onMessage.listen((m) {
-      final n = m.notification;
-      if (n == null) return;
-      pushMessengerKey.currentState?.showSnackBar(
-        SnackBar(content: Text('${n.title ?? ''}\n${n.body ?? ''}')),
-      );
-    });
+    await _init();
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null) return;
+    await db.rpc('link_order_device',
+        params: {'p_code': code, 'p_phone': phone, 'p_token': token});
   } catch (e) {
     debugPrint('push: $e');
   }
 }
 
-/// عند خروج المدير: يتوقف هذا الهاتف عن استقبال الإشعارات
+/// الزبون: الاشتراك في إعلانات المحل وربط الطلبيات المحفوظة
+Future<void> initCustomerPush() async {
+  try {
+    await _init();
+    await FirebaseMessaging.instance.subscribeToTopic('news');
+    for (final o in await MyOrders.load()) {
+      await linkOrder(o.code, o.phone);
+    }
+  } catch (e) {
+    debugPrint('push: $e');
+  }
+}
+
+/// يُستدعى بعد دخول المدير
+Future<void> registerAdminPush() async {
+  _isAdmin = true;
+  try {
+    await _init();
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token != null) await db.from('admin_devices').upsert({'token': token});
+  } catch (e) {
+    debugPrint('push: $e');
+  }
+}
+
+/// عند خروج المدير
 Future<void> unregisterAdminPush() async {
+  _isAdmin = false;
   try {
     final token = await FirebaseMessaging.instance.getToken();
     if (token != null) await db.from('admin_devices').delete().eq('token', token);
