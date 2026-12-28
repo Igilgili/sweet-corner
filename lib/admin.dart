@@ -9,6 +9,7 @@ import 'baker_calculator.dart';
 import 'events.dart';
 import 'invoice.dart';
 import 'main.dart';
+import 'push.dart';
 import 'reviews.dart';
 
 // ============================================================
@@ -88,9 +89,11 @@ class _AdminGateState extends State<AdminGate> {
           onLoggedIn: () => setState(() => _state = _GateState.admin),
         );
       case _GateState.admin:
+        registerAdminPush();
         return AdminDashboardHome(
           onLogout: () async {
             final nav = Navigator.of(context);
+            await unregisterAdminPush();
             try {
               await db.auth.signOut();
             } catch (_) {}

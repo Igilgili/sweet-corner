@@ -13,6 +13,7 @@ import 'reviews.dart';
 import 'tracking.dart';
 import 'bakery_calculator.dart';
 import 'events.dart';
+import 'push.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
@@ -691,7 +692,7 @@ class SweetCornerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp(scaffoldMessengerKey: pushMessengerKey, 
       title: kStoreName,
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar'),
