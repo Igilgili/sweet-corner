@@ -570,6 +570,7 @@ Future<Map<String, dynamic>?> placeOrder({
   required String notes,
   int? wilayaCode,
   int? communeId,
+  required DateTime neededDate,
 }) async {
   if (!cloudReady) return null;
   try {
@@ -580,6 +581,7 @@ Future<Map<String, dynamic>?> placeOrder({
       'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
       'p_address': address,
       'p_notes': notes,
+      'p_needed_date': isoDate(neededDate),
       'p_wilaya_code': wilayaCode,
       'p_commune_id': communeId,
       'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
@@ -594,6 +596,9 @@ Future<Map<String, dynamic>?> placeOrder({
 // ============================================================
 //  دوال مساعدة
 // ============================================================
+String isoDate(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
 String dzd(int value) {
   final formatted = value.toString().replaceAllMapped(
         RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
@@ -641,6 +646,7 @@ String buildOrderMessage({
   required DeliveryMethod method,
   required String address,
   required String notes,
+  required DateTime neededDate,
   required int subtotal,
   required int fee,
   required int discountAmount,
@@ -660,6 +666,7 @@ String buildOrderMessage({
   if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
   b.writeln('الإجمالي: ${dzd(total)}');
   b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
+  b.writeln('تاريخ الاستلام: ${isoDate(neededDate)}');
   b.writeln('الاسم: $name');
   b.writeln('الهاتف: $phone');
   if (method == DeliveryMethod.delivery) b.writeln('العنوان: $address');
@@ -1633,6 +1640,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _notes = TextEditingController();
   DeliveryMethod _method = DeliveryMethod.pickup;
   bool _sending = false;
+  DateTime? _neededDate;
   int? _wilaya;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
 
@@ -1654,6 +1662,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _address.dispose();
     _notes.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final first = DateTime(now.year, now.month, now.day + 1);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _neededDate == null || _neededDate!.isBefore(first) ? first : _neededDate!,
+      firstDate: first,
+      lastDate: DateTime(now.year, now.month, now.day + 90),
+    );
+    if (d != null && mounted) setState(() => _neededDate = d);
   }
 
   InputDecoration _dec(String label, IconData icon) => InputDecoration(
@@ -1683,6 +1703,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
+    if (_neededDate == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اختر تاريخ الاستلام')),
+      );
+      return;
+    }
+    final neededDate = _neededDate!;
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final soldOut = cart.lines
@@ -1726,6 +1753,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       notes: notes,
       wilayaCode: _isDelivery ? _wilaya : null,
       communeId: _isDelivery ? _communeId : null,
+      neededDate: neededDate,
     );
     if (res != null && res['ok'] == false) {
       // رفض الخادم الطلب (مثلًا نفدت كمية منتج): لا نفتح واتساب
@@ -1750,6 +1778,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       method: _method,
       address: fullAddress,
       notes: notes,
+      neededDate: neededDate,
       subtotal: subtotal,
       fee: fee,
       discountAmount: disc,
@@ -1877,6 +1906,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+              onPressed: _pickDate,
+              icon: const Icon(Icons.event),
+              label: Text(_neededDate == null
+                  ? 'اختر تاريخ الاستلام'
+                  : 'تاريخ الاستلام: ${isoDate(_neededDate!)}'),
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _notes,
               maxLines: 3,

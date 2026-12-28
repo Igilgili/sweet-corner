@@ -1304,6 +1304,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               const SizedBox(height: 4),
               Text('العنوان: $address'),
             ],
+            if (r['needed_date'] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'تاريخ الاستلام: ${r['needed_date']}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
             if (notes.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text('ملاحظات: $notes'),
