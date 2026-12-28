@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_dashboard.dart';
 import 'baker_calculator.dart';
+import 'events.dart';
 import 'invoice.dart';
 import 'main.dart';
 import 'reviews.dart';
@@ -254,6 +255,14 @@ class AdminHome extends StatelessWidget {
             subtitle: 'متابعة الطلبات وتغيير حالتها',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AdminOrdersScreen()),
+            ),
+          ),
+          _AdminTile(
+            icon: Icons.celebration_outlined,
+            title: 'طلبيات المناسبات',
+            subtitle: 'طلبات الأعراس والحفلات وتحديد السعر',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AdminEventsScreen()),
             ),
           ),
           _AdminTile(

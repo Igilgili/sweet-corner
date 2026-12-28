@@ -12,6 +12,7 @@ import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
 import 'bakery_calculator.dart';
+import 'events.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
@@ -756,6 +757,15 @@ class _MainShellState extends State<MainShell> {
           ),
           child: Text(_titles[tabIndex.value]),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'طلبية مناسبة',
+            icon: const Icon(Icons.celebration_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const EventOrderScreen()),
+            ),
+          ),
+        ],
       ),
       body: IndexedStack(
         index: tabIndex.value,
