@@ -738,7 +738,11 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     tabIndex.addListener(_onTabChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateChecker.listen(context);
+    });
   }
+
 
   @override
   void dispose() {
