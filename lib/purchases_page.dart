@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'services/invoice_scanner_service.dart';
+import 'invoice_scanner_service.dart';
 
 class PurchasesPage extends StatefulWidget {
   final String geminiApiKey;
