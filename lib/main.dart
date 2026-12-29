@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -855,10 +856,11 @@ class _WelcomeTickerState extends State<_WelcomeTicker>
     duration: const Duration(seconds: 10),
   )..repeat();
 
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: const Offset(-1, 0),
-    end: const Offset(1, 0),
-  ).animate(_controller);
+  late final Animation<Offset> _slide = TweenSequence<Offset>([
+    TweenSequenceItem(tween: Tween(begin: const Offset(-1, 0), end: Offset.zero), weight: 15),
+    TweenSequenceItem(tween: ConstantTween(Offset.zero), weight: 70),
+    TweenSequenceItem(tween: Tween(begin: Offset.zero, end: const Offset(1, 0)), weight: 15),
+  ]).animate(_controller);
 
   @override
   void dispose() {
@@ -941,6 +943,45 @@ class _SocialLinks extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// بطاقة اختصار في الصفحة الرئيسية
+class _HomeAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Widget Function() screen;
+  const _HomeAction(this.icon, this.label, this.screen);
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen())),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+            child: Column(
+              children: [
+                Icon(icon, color: kPrimary, size: 28),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600, color: kBrown),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1210,42 +1251,19 @@ class HomeScreen extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 14),
 
         const FavoritesSection(),
-        const SizedBox(height: 12),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.calculate_outlined, color: kPrimary),
-                label: const Text('حاسبة المناسبات'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const EventCalculatorScreen()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.inventory_2_outlined, color: kPrimary),
-                label: const Text('علبة مشكلة'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const BoxMixScreen()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.auto_awesome, color: kPrimary),
-                label: const Text('المساعد الذكي'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SweetAssistantScreen()),
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            _HomeAction(Icons.calculate_outlined, 'حاسبة المناسبات',
+                () => const EventCalculatorScreen()),
+            const SizedBox(width: 8),
+            _HomeAction(Icons.inventory_2_outlined, 'علبة مشكلة', () => const BoxMixScreen()),
+            const SizedBox(width: 8),
+            _HomeAction(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
+          ],
         ),
         const SizedBox(height: 14),
         const _OffersSection(),
@@ -1521,7 +1539,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           SizedBox(
-            height: 260,
+            height: p.images.isEmpty ? 200 : 300,
             child: p.images.length > 1
                 ? ProductGallery(product: p)
                 : ProductVisual(product: p, radius: 26, emojiSize: 110),
@@ -1576,6 +1594,23 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (products.any((o) => o.category == p.category && o.id != p.id)) ...[
+            const _SectionTitle('قد يعجبك أيضًا'),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 230,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final o in products
+                      .where((o) => o.category == p.category && o.id != p.id)
+                      .take(6))
+                    SizedBox(width: 165, child: ProductCard(product: o)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           ReviewsSection(product: p),
         ],
       ),
@@ -1714,7 +1749,7 @@ class CartScreen extends StatelessWidget {
                       MaterialPageRoute(builder: (_) => const CheckoutScreen()),
                     ),
                     icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('متابعة الطلب'),
+                    label: const Text('إتمام الطلب'),
                   ),
                 ],
               ),
@@ -1797,7 +1832,18 @@ class _CartLineTile extends StatelessWidget {
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'حذف',
-                  onPressed: () => cart.remove(p),
+                  onPressed: () {
+                    final qty = cart.lines.firstWhere((l) => l.product.id == p.id).qty;
+                    final messenger = ScaffoldMessenger.of(context);
+                    cart.remove(p);
+                    messenger.clearSnackBars();
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('حُذف ${p.name}'),
+                        action: SnackBarAction(label: 'تراجع', onPressed: () => cart.add(p, qty)),
+                      ),
+                    );
+                  },
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                 ),
                 Text(
@@ -1834,6 +1880,45 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   DateTime? _neededDate;
   int? _wilaya;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
+  bool _remembered = false; // بيانات الزبون محفوظة من طلب سابق
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCustomer();
+  }
+
+  Future<void> _loadCustomer() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted || _name.text.isNotEmpty || _phone.text.isNotEmpty) return;
+      setState(() {
+        _name.text = p.getString('customer_name') ?? '';
+        _phone.text = p.getString('customer_phone') ?? '';
+        _address.text = p.getString('customer_address') ?? '';
+        _remembered = _name.text.isNotEmpty && _phone.text.isNotEmpty;
+        final w = p.getInt('customer_wilaya');
+        if (wilayasNotifier.value.any((x) => x.code == w)) {
+          _wilaya = w;
+          final c = p.getInt('customer_commune');
+          if (c == 0 || _communes.any((x) => x.id == c)) _commune = c;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveCustomer() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('customer_name', _name.text.trim());
+      await p.setString('customer_phone', _phone.text.trim());
+      if (_isDelivery) {
+        await p.setString('customer_address', _address.text.trim());
+        if (_wilaya != null) await p.setInt('customer_wilaya', _wilaya!);
+        if (_commune != null) await p.setInt('customer_commune', _commune!);
+      }
+    } catch (_) {}
+  }
 
   bool get _isDelivery => _method == DeliveryMethod.delivery;
   bool get _needsZone => wilayasNotifier.value.isNotEmpty;
@@ -1981,6 +2066,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted) setState(() => _sending = false);
       return;
     }
+    await _saveCustomer();
     cart.clear();
     discount.clear();
     nav.popUntil((route) => route.isFirst);
@@ -2007,6 +2093,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final lines = cart.lines;
     return Scaffold(
       appBar: AppBar(title: const Text('تأكيد الطلب')),
+      // زر الإرسال ثابت أسفل الشاشة مع الإجمالي
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: kWhatsApp,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: _sending ? null : _submit,
+            icon: _sending
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send),
+            label: Text(_sending
+                ? 'جارٍ الإرسال...'
+                : (_isDelivery && _needsZone && _wilaya == null)
+                    ? 'إرسال الطلب عبر واتساب'
+                    : 'إرسال عبر واتساب  •  ${dzd(payableSubtotal + _fee)}'),
+          ),
+        ),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -2033,6 +2145,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             const SizedBox(height: 22),
             const _SectionTitle('بياناتك'),
             const SizedBox(height: 10),
+            if (_remembered)
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 12),
+                child: ListTile(
+                  leading: const Icon(Icons.verified_user_outlined, color: kPrimary),
+                  title: Text(_name.text),
+                  subtitle: Text('\u200E${_phone.text}\u200E'),
+                  trailing: TextButton(
+                    onPressed: () => setState(() => _remembered = false),
+                    child: const Text('تعديل'),
+                  ),
+                ),
+              )
+            else ...[
             TextFormField(
               controller: _name,
               textInputAction: TextInputAction.next,
@@ -2045,13 +2173,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.next,
-              decoration: _dec('رقم الهاتف', Icons.phone_outlined),
+              decoration: _dec('رقم الهاتف', Icons.phone_outlined).copyWith(hintText: '06XXXXXXXX'),
               validator: (v) {
                 final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-                return digits.length < 9 ? 'أدخل رقم هاتف صحيح' : null;
+                return RegExp(r'^(0|213|00213)[567][0-9]{8}$').hasMatch(digits)
+                    ? null
+                    : 'أدخل رقم هاتف محمول صحيح، مثال: 0661234567';
               },
             ),
             const SizedBox(height: 12),
+            ],
             if (_method == DeliveryMethod.delivery) ...[
               if (_needsZone) ...[
                 DropdownButtonFormField<int>(
@@ -2179,17 +2310,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 22),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                backgroundColor: kWhatsApp,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: _sending ? null : _submit,
-              icon: const Icon(Icons.send),
-              label: const Text('إرسال الطلب عبر واتساب'),
             ),
           ],
         ),
@@ -2551,7 +2671,6 @@ class HeroBannerCard extends StatelessWidget {
               },
         child: Container(
           width: double.infinity,
-          height: 195,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(26),
             boxShadow: const [
@@ -2566,8 +2685,10 @@ class HeroBannerCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(26),
             child: Image.asset(
               'assets/images/banner.jpg',
-              fit: BoxFit.cover,
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
               errorBuilder: (_, __, ___) => Container(
+                height: 195,
                 color: kPrimary,
                 alignment: Alignment.center,
                 child: const Text(
