@@ -3040,4 +3040,269 @@ class _BannerEditScreenState extends State<BannerEditScreen> {
     if (!kBannerThemes.containsKey(_theme)) _theme = 'pink';
     _category = (r?['category'] as String?) ?? '';
     _active = r == null ? true : r['is_active'] == true;
-    _start = DateTime.tryParse('${r?['starts_at']
+    _start = DateTime.tryParse('${r?['starts_at'] ?? ''}')?.toLocal();
+    _end = DateTime.tryParse('${r?['ends_at'] ?? ''}')?.toLocal();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _subtitle.dispose();
+    _emoji.dispose();
+    _button.dispose();
+    _code.dispose();
+    _order.dispose();
+    super.dispose();
+  }
+
+  Map<String, dynamic> _fields() => {
+        'title': _title.text.trim(),
+        'subtitle': _subtitle.text.trim(),
+        'emoji': _emoji.text.trim().isEmpty ? '🎉' : _emoji.text.trim(),
+        'theme': _theme,
+        'button_label': _button.text.trim(),
+        'category': _category,
+        'code': _code.text.trim().toUpperCase(),
+      };
+
+  Future<void> _pickDate(bool isStart) async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: (isStart ? _start : _end) ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2036),
+    );
+    if (d == null) return;
+    setState(() {
+      if (isStart) {
+        _start = d;
+      } else {
+        _end = d;
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    if (_start != null && _end != null && _end!.isBefore(_start!)) {
+      _toast(context, 'تاريخ النهاية قبل تاريخ البداية');
+      return;
+    }
+    setState(() => _saving = true);
+    final data = {
+      ..._fields(),
+      'starts_at': _start == null
+          ? null
+          : DateTime(_start!.year, _start!.month, _start!.day).toUtc().toIso8601String(),
+      'ends_at': _end == null
+          ? null
+          : DateTime(_end!.year, _end!.month, _end!.day, 23, 59, 59)
+              .toUtc()
+              .toIso8601String(),
+      'is_active': _active,
+      'sort_order': int.tryParse(_order.text.trim()) ?? 0,
+    };
+    try {
+      if (_isEdit) {
+        await db.from('home_banners').update(data).eq('id', widget.row!['id']);
+      } else {
+        await db.from('home_banners').insert(data);
+      }
+      refreshData();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _saving = false);
+        _toast(context, 'تعذّر الحفظ. تحقق من الاتصال والصلاحيات.');
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف البانر؟'),
+        content: const Text('لا يمكن التراجع. يمكنك إيقافه بدل حذفه.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await db.from('home_banners').delete().eq('id', widget.row!['id']);
+      refreshData();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحذف');
+    }
+  }
+
+  Widget _dateButton(String label, DateTime? value, bool isStart) {
+    return Expanded(
+      child: OutlinedButton.icon(
+        onPressed: () => _pickDate(isStart),
+        icon: const Icon(Icons.event, size: 18),
+        label: Text(value == null ? label : '$label: ${_dateOnly(value)}'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final names = categoriesNotifier.value.map((c) => c.name).toList();
+    if (_category.isNotEmpty && !names.contains(_category)) names.add(_category);
+
+    final preview = _fields();
+    if ((preview['title'] as String).isEmpty) preview['title'] = 'عنوان البانر';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEdit ? 'تعديل البانر' : 'بانر جديد'),
+        actions: [
+          if (_isEdit)
+            IconButton(
+              tooltip: 'حذف',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _delete,
+            ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SizedBox(
+              height: 212,
+              child: HeroBannerCard(banner: preview, interactive: false),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _title,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('العنوان', Icons.title),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'أدخل عنوان البانر' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _subtitle,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('نص إضافي (اختياري)', Icons.notes),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _emoji,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('الرمز التعبيري', Icons.emoji_emotions_outlined),
+            ),
+            const SizedBox(height: 14),
+            const Text('اللون', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final e in kBannerThemes.entries)
+                  GestureDetector(
+                    onTap: () => setState(() => _theme = e.key),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: e.value),
+                        border: Border.all(
+                          color: _theme == e.key ? kBrown : Colors.transparent,
+                          width: 3,
+                        ),
+                      ),
+                      child: _theme == e.key
+                          ? const Icon(Icons.check, color: Colors.white)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _button,
+              onChanged: (_) => setState(() {}),
+              decoration: _decoration('نص الزر (اتركه فارغًا بلا زر)', Icons.smart_button_outlined),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _category,
+              isExpanded: true,
+              decoration: _decoration('القسم الذي يفتحه الزر', Icons.category_outlined),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('كل المنتجات')),
+                for (final n in names) DropdownMenuItem(value: n, child: Text(n)),
+              ],
+              onChanged: (v) => setState(() => _category = v ?? ''),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _code,
+              onChanged: (_) => setState(() {}),
+              textCapitalization: TextCapitalization.characters,
+              decoration: _decoration('كود خصم يظهر على البانر (اختياري)', Icons.local_offer_outlined),
+            ),
+            const SizedBox(height: 16),
+            const Text('فترة العرض (اختياري)', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _dateButton('من', _start, true),
+                const SizedBox(width: 8),
+                _dateButton('إلى', _end, false),
+                if (_start != null || _end != null)
+                  IconButton(
+                    tooltip: 'مسح التواريخ',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => setState(() {
+                      _start = null;
+                      _end = null;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _order,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: _decoration('الترتيب (الأصغر يظهر أولًا)', Icons.sort),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('مفعّل'),
+              value: _active,
+              onChanged: (v) => setState(() => _active = v),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
