@@ -2886,6 +2886,40 @@ class AdminBannersScreen extends StatefulWidget {
 }
 
 class _AdminBannersScreenState extends State<AdminBannersScreen> {
+  Future<void> _editWelcome() async {
+    var text = welcomeMessage.value;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('رسالة الترحيب'),
+        content: TextFormField(
+          initialValue: text,
+          onChanged: (v) => text = v,
+          maxLength: 80,
+          decoration: const InputDecoration(helperText: 'اتركها فارغة لإخفاء الشريط'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+    try {
+      await db.from('settings').upsert({'key': 'welcome_message', 'value': result});
+      welcomeMessage.value = result;
+      if (mounted) _toast(context, 'تم حفظ رسالة الترحيب');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
+
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
@@ -2926,7 +2960,16 @@ class _AdminBannersScreenState extends State<AdminBannersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('البانرات')),
+      appBar: AppBar(
+        title: const Text('البانرات'),
+        actions: [
+          TextButton.icon(
+            onPressed: _editWelcome,
+            icon: const Icon(Icons.waving_hand_outlined),
+            label: const Text('رسالة الترحيب'),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _open(),
         icon: const Icon(Icons.add),

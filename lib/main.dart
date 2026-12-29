@@ -306,6 +306,7 @@ final Cart cart = Cart();
 // ============================================================
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
+final ValueNotifier<String> welcomeMessage = ValueNotifier<String>(kWelcomeMessage);
 final ValueNotifier<bool> storeIsOpen = ValueNotifier<bool>(true);
 final ValueNotifier<int> minDeliveryAmount = ValueNotifier<int>(0);
 final ValueNotifier<String> latestAppVersion = ValueNotifier<String>('');
@@ -508,6 +509,7 @@ Future<void> refreshData() async {
       if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
       if (k == 'latest_version') latestAppVersion.value = v.trim();
       if (k == 'apk_url') latestApkUrl.value = v.trim();
+      if (k == 'welcome_message') welcomeMessage.value = v.trim();
     }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
@@ -834,6 +836,61 @@ class _MainShellState extends State<MainShell> {
 // ============================================================
 //  عناصر مشتركة
 // ============================================================
+// النص الافتراضي، ويمكن تغييره من لوحة الإدارة
+const String kWelcomeMessage = '🎉 أهلًا بكم في ركن الحلويات، نتمنى لكم تسوقًا ممتعًا 🍰';
+
+/// شريط ترحيب متحرك
+class _WelcomeTicker extends StatefulWidget {
+  final String text;
+  const _WelcomeTicker(this.text);
+
+  @override
+  State<_WelcomeTicker> createState() => _WelcomeTickerState();
+}
+
+class _WelcomeTickerState extends State<_WelcomeTicker>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 10),
+  )..repeat();
+
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(-1, 0),
+    end: const Offset(1, 0),
+  ).animate(_controller);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 40,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        color: kPrimarySoft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: SlideTransition(
+        position: _slide,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              widget.text,
+              style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// أيقونات مواقع التواصل أسفل الصفحة الرئيسية
 class _SocialLinks extends StatelessWidget {
   const _SocialLinks();
@@ -1095,6 +1152,16 @@ class HomeScreen extends StatelessWidget {
               ),
             );
           },
+        ),
+        // الرسالة الفارغة تخفي الشريط
+        ValueListenableBuilder<String>(
+          valueListenable: welcomeMessage,
+          builder: (context, text, _) => text.isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _WelcomeTicker(text),
+                ),
         ),
         // البانر (من لوحة الإدارة، أو الافتراضي)
         const _HeroBanners(),
