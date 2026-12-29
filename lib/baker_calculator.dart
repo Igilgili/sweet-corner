@@ -1,8 +1,9 @@
-import 'purchases_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'main.dart';
+import 'purchases_page.dart';
+import 'raw_material_picker.dart';
 
 // ============================================================
 //  baker_calculator.dart — حاسبة ركن الحلويات الشاملة لتطبيق ركن الحلويات
@@ -12,6 +13,7 @@ import 'main.dart';
 //  - مؤشر نسبة التكلفة من سعر البيع (Food Cost %)
 //  - حفظ الوصفات المنجزة في جدول recipes في Supabase
 //  - تصدير الوصفة وتكاليفها إلى ملف CSV (يُفتح مباشرة في Excel مع دعم العربية UTF-8 BOM)
+//  - ربط مباشر مع المشتريات وفواتير الشراء (PurchasesPage + RawMaterialPicker)
 // ============================================================
 
 class PresetIngredient {
@@ -454,6 +456,20 @@ class BakerCalculatorScreen extends StatelessWidget {
               MaterialPageRoute(builder: (_) => const RecipeScalerScreen()),
             ),
           ),
+          _ActionCard(
+            bg: const Color(0xFFEBF3FC),
+            icon: Icons.document_scanner,
+            iconColor: const Color(0xFF1565C0),
+            title: 'المشتريات وفواتير الشراء',
+            subtitle: 'تصوير الفاتورة وتحديث أسعار المواد تلقائياً في Supabase والحاسبة',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const PurchasesPage(
+                  geminiApiKey: String.fromEnvironment('GEMINI_API_KEY'),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -631,6 +647,17 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                RawMaterialPicker(
+                  onSelected: (name, unitPrice, rawUnit) {
+                    setLocal(() {
+                      nameCtrl.text = name;
+                      priceCtrl.text = unitPrice.toStringAsFixed(0);
+                      packQtyCtrl.text = '1';
+                      packUnit = _normalizeUnit(rawUnit);
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
                 TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم المكون')),
                 Row(
                   children: [
@@ -674,6 +701,28 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
         it.packQty = double.tryParse(packQtyCtrl.text.trim()) ?? it.packQty;
         it.packUnit = packUnit;
       });
+    }
+  }
+
+  String _normalizeUnit(String u) {
+    switch (u.trim().toLowerCase()) {
+      case 'kg':
+      case 'كغ':
+        return 'كغ';
+      case 'g':
+      case 'غ':
+        return 'غ';
+      case 'l':
+      case 'لتر':
+        return 'لتر';
+      case 'ml':
+      case 'مل':
+        return 'مل';
+      case 'pcs':
+      case 'حبة':
+        return 'حبة';
+      default:
+        return kCalcUnits.contains(u) ? u : 'كغ';
     }
   }
 
@@ -927,6 +976,28 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
   String _query = '';
   String _cat = 'الكل';
 
+  String _normalizeUnit(String u) {
+    switch (u.trim().toLowerCase()) {
+      case 'kg':
+      case 'كغ':
+        return 'كغ';
+      case 'g':
+      case 'غ':
+        return 'غ';
+      case 'l':
+      case 'لتر':
+        return 'لتر';
+      case 'ml':
+      case 'مل':
+        return 'مل';
+      case 'pcs':
+      case 'حبة':
+        return 'حبة';
+      default:
+        return kCalcUnits.contains(u) ? u : 'كغ';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final list = kPresetIngredients.where((p) {
@@ -937,7 +1008,7 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.8,
+      initialChildSize: 0.85,
       builder: (_, ctrl) => Column(
         children: [
           Padding(
@@ -952,6 +1023,28 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
                   child: const Text('+ مخصص'),
                 ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: RawMaterialPicker(
+              onSelected: (name, unitPrice, rawUnit) {
+                final normalizedPackUnit = _normalizeUnit(rawUnit);
+                final usedUnit = normalizedPackUnit == 'كغ'
+                    ? 'غ'
+                    : (normalizedPackUnit == 'لتر' ? 'مل' : normalizedPackUnit);
+                final defaultQty = (usedUnit == 'غ' || usedUnit == 'مل') ? 100.0 : 1.0;
+                Navigator.of(context).pop(
+                  CalcIngredient(
+                    name: name,
+                    qty: defaultQty,
+                    unit: usedUnit,
+                    packPrice: unitPrice,
+                    packQty: 1,
+                    packUnit: normalizedPackUnit,
+                  ),
+                );
+              },
             ),
           ),
           Padding(
