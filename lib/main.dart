@@ -11,7 +11,6 @@ import 'extras.dart';
 import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
-import 'bakery_calculator.dart';
 import 'events.dart';
 import 'bell.dart';
 import 'push.dart';
@@ -732,7 +731,7 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي', 'حاسبة المحل'];
+  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
 
   @override
   void initState() {
@@ -754,7 +753,13 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      // زر الرجوع يعيد إلى الرئيسية قبل الخروج من التطبيق
+      canPop: tabIndex.value == 0,
+      onPopInvoked: (didPop) {
+        if (!didPop) tabIndex.value = 0;
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -781,7 +786,6 @@ class _MainShellState extends State<MainShell> {
           ProductsScreen(),
           CartScreen(),
           MyOrdersScreen(),
-          BakeryCalculatorScreen(),
         ],
       ),
       bottomNavigationBar: ListenableBuilder(
@@ -820,15 +824,10 @@ class _MainShellState extends State<MainShell> {
               selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
               label: 'طلباتي',
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.calculate_outlined),
-              selectedIcon: Icon(Icons.calculate, color: kPrimary),
-              label: 'الحاسبة',
-            ),
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -1188,6 +1187,14 @@ class HomeScreen extends StatelessWidget {
 // ============================================================
 //  شاشة المنتجات
 // ============================================================
+/// يوحّد الحروف العربية المتشابهة حتى يكون البحث أسهل
+String _normalize(String text) => text
+    .toLowerCase()
+    .replaceAll(RegExp('[\u064B-\u0652\u0640]'), '')
+    .replaceAll(RegExp('[أإآ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي');
+
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
 
@@ -1198,11 +1205,37 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  bool _bestFirst = false;
+  Map<int, double> _scores = {};
 
   @override
   void initState() {
     super.initState();
     categoriesNotifier.addListener(_onCategories);
+  }
+
+  /// ترتيب يراعي متوسط التقييم وعدد المقيّمين معًا
+  Future<void> _loadScores() async {
+    try {
+      final rows = await db.from('reviews').select('product_id,rating').eq('is_visible', true);
+      final sum = <int, double>{};
+      final count = <int, int>{};
+      for (final r in rows) {
+        final id = (r['product_id'] as num).toInt();
+        sum[id] = (sum[id] ?? 0) + (r['rating'] as num).toDouble();
+        count[id] = (count[id] ?? 0) + 1;
+      }
+      if (!mounted) return;
+      setState(() {
+        _scores = {for (final id in sum.keys) id: (sum[id]! + 9) / (count[id]! + 3)};
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر تحميل التقييمات')),
+        );
+      }
+    }
   }
 
   void _onCategories() {
@@ -1260,6 +1293,17 @@ class _ProductsScreenState extends State<ProductsScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FilterChip(
+                    label: const Text('⭐ أفضل الحلويات'),
+                    selected: _bestFirst,
+                    onSelected: (v) {
+                      setState(() => _bestFirst = v);
+                      if (v) _loadScores();
+                    },
+                  ),
+                ),
                 for (final n in names)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1280,22 +1324,29 @@ class _ProductsScreenState extends State<ProductsScreen> {
               final selected = categoryFilter.value;
               final list = products.where((p) {
                 final okCategory = selected == 'الكل' || p.category == selected;
-                final okQuery = _query.isEmpty || p.name.contains(_query);
+                final okQuery = _query.isEmpty || _normalize(p.name).contains(_normalize(_query));
                 return okCategory && okQuery;
               }).toList();
+              if (_bestFirst) {
+                list.sort((a, b) => (_scores[b.id] ?? 0).compareTo(_scores[a.id] ?? 0));
+              }
               if (list.isEmpty) {
                 return const Center(
                   child: Text('لا توجد منتجات مطابقة', style: TextStyle(color: kMuted)),
                 );
               }
-              return GridView.builder(
+              return RefreshIndicator(
+                onRefresh: refreshData,
+                child: GridView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 220,
                   childAspectRatio: 0.78,
                 ),
                 itemCount: list.length,
                 itemBuilder: (_, i) => ProductCard(product: list[i]),
+              )),
               );
             },
           ),
