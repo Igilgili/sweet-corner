@@ -379,7 +379,7 @@ class AdminProductsScreen extends StatefulWidget {
 }
 
 class _AdminProductsScreenState extends State<AdminProductsScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
   @override
@@ -392,7 +392,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('products').select().order('id');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل المنتجات');
     }
@@ -973,7 +973,7 @@ class AdminOrdersScreen extends StatefulWidget {
 }
 
 class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String _filter = 'all';
 
@@ -991,7 +991,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
           .select()
           .order('created_at', ascending: false)
           .limit(300);
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل الطلبات');
     }
@@ -1516,7 +1516,7 @@ class AdminDiscountsScreen extends StatefulWidget {
 }
 
 class _AdminDiscountsScreenState extends State<AdminDiscountsScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
   @override
@@ -1529,7 +1529,7 @@ class _AdminDiscountsScreenState extends State<AdminDiscountsScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('discounts').select().order('id', ascending: false);
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) {
         _toast(context, 'تعذّر تحميل الخصومات. هل نفّذتَ ملف discounts.sql؟');
@@ -1711,10 +1711,10 @@ class _DiscountEditScreenState extends State<DiscountEditScreen> {
   }
 
   Future<void> _pickProducts() async {
-    List> all;
+    List<Map<String, dynamic>> all;
     try {
       final rows = await db.from('products').select('id,name').order('id');
-      all = List>.from(rows);
+      all = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل المنتجات');
       return;
@@ -1979,7 +1979,7 @@ class AdminCategoriesScreen extends StatefulWidget {
 }
 
 class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
   @override
@@ -1992,7 +1992,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('categories').select().order('sort_order').order('id');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) {
         _toast(context, 'تعذّر تحميل الأقسام. هل نفّذتَ ملف categories.sql؟');
@@ -2014,7 +2014,7 @@ class _AdminCategoriesScreenState extends State<AdminCategoriesScreen> {
   Future<void> _move(int index, int delta) async {
     final j = index + delta;
     if (j < 0 || j >= _rows.length) return;
-    final list = List>.from(_rows);
+    final list = List<Map<String, dynamic>>.from(_rows);
     final item = list.removeAt(index);
     list.insert(j, item);
     try {
@@ -2208,7 +2208,7 @@ class AdminReviewsScreen extends StatefulWidget {
 }
 
 class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   Map<int, String> _names = {};
   bool _loading = true;
 
@@ -2227,9 +2227,9 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> {
           .order('created_at', ascending: false)
           .limit(200);
       final products = await db.from('products').select('id,name');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
       _names = {
-        for (final p in List>.from(products))
+        for (final p in List<Map<String, dynamic>>.from(products))
           (p['id'] as num).toInt(): '${p['name']}',
       };
     } catch (_) {
@@ -2411,7 +2411,7 @@ class AdminDeliveryScreen extends StatefulWidget {
 }
 
 class _AdminDeliveryScreenState extends State<AdminDeliveryScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   Map<int, int> _communeCounts = {};
   bool _loading = true;
   String _query = '';
@@ -2427,9 +2427,9 @@ class _AdminDeliveryScreenState extends State<AdminDeliveryScreen> {
     try {
       final rows = await db.from('delivery_wilayas').select().order('code');
       final cs = await db.from('delivery_communes').select('wilaya_code');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
       final counts = <int, int>{};
-      for (final c in List>.from(cs)) {
+      for (final c in List<Map<String, dynamic>>.from(cs)) {
         final k = (c['wilaya_code'] as num).toInt();
         counts[k] = (counts[k] ?? 0) + 1;
       }
@@ -2676,7 +2676,7 @@ class AdminCommunesScreen extends StatefulWidget {
 }
 
 class _AdminCommunesScreenState extends State<AdminCommunesScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
   int get _code => (widget.wilaya['code'] as num).toInt();
@@ -2695,7 +2695,7 @@ class _AdminCommunesScreenState extends State<AdminCommunesScreen> {
           .select()
           .eq('wilaya_code', _code)
           .order('name');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل البلديات');
     }
@@ -2779,7 +2779,7 @@ class _AdminCommunesScreenState extends State<AdminCommunesScreen> {
           return;
         }
         if (isNew) {
-          await db.from('delivery_communes').insert(>[
+          await db.from('delivery_communes').insert(<Map<String, dynamic>>[
             for (final n in names) {'wilaya_code': _code, 'name': n, 'fee': fee},
           ]);
         } else {
@@ -2886,7 +2886,7 @@ class AdminBannersScreen extends StatefulWidget {
 }
 
 class _AdminBannersScreenState extends State<AdminBannersScreen> {
-  List> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
   @override
@@ -2899,7 +2899,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('home_banners').select().order('sort_order').order('id');
-      _rows = List>.from(rows);
+      _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر التحميل. هل نفّذتَ ملف home_banners.sql؟');
     }
