@@ -756,7 +756,7 @@ class _MainShellState extends State<MainShell> {
     return PopScope(
       // زر الرجوع يعيد إلى الرئيسية قبل الخروج من التطبيق
       canPop: tabIndex.value == 0,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, result) {
         if (!didPop) tabIndex.value = 0;
       },
       child: Scaffold(
@@ -834,6 +834,60 @@ class _MainShellState extends State<MainShell> {
 // ============================================================
 //  عناصر مشتركة
 // ============================================================
+/// أيقونات مواقع التواصل أسفل الصفحة الرئيسية
+class _SocialLinks extends StatelessWidget {
+  const _SocialLinks();
+
+  static const _links = [
+    ('فيسبوك', Icons.facebook, Color(0xFF1877F2), 'https://www.facebook.com/share/1Kj1KJjShX/'),
+    ('تيك توك', Icons.music_note, Color(0xFF000000),
+        'https://www.tiktok.com/@gateaux.jijel?_r=1&_t=ZP-9CdYZhXYhfa'),
+    ('إنستغرام', Icons.camera_alt, Color(0xFFC13584), 'https://www.instagram.com/lhlwyt79/'),
+  ];
+
+  Future<void> _open(BuildContext context, String url) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(content: Text('تعذّر فتح الرابط')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const _SectionTitle('تابعنا'),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final (name, icon, color, url) in _links)
+              Column(
+                children: [
+                  IconButton.filled(
+                    tooltip: name,
+                    style: IconButton.styleFrom(
+                      backgroundColor: color,
+                      foregroundColor: Colors.white,
+                    ),
+                    iconSize: 28,
+                    icon: Icon(icon),
+                    onPressed: () => _open(context, url),
+                  ),
+                  Text(name, style: const TextStyle(fontSize: 12, color: kMuted)),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
   final String text;
   const _SectionTitle(this.text);
@@ -1179,6 +1233,8 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 22),
+        const _SocialLinks(),
       ],
     )));
   }
@@ -1346,7 +1402,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 ),
                 itemCount: list.length,
                 itemBuilder: (_, i) => ProductCard(product: list[i]),
-              )),
+              ),
               );
             },
           ),
