@@ -21,6 +21,8 @@ dependencies:
   printing: ^5.12.0
   firebase_core: ^5.1.0
   firebase_messaging: ^17.2.0
+  path_provider: ^2.1.2
+  share_plus: ^10.0.0
 
 dev_dependencies:
   flutter_test:
