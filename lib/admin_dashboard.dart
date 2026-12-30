@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
 import 'baker_calculator.dart';
@@ -150,6 +151,39 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _editSetting(String key, String current, {bool number = false}) async {
+    var text = current;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(number ? 'مهلة التحضير' : 'رسالة الترحيب'),
+        content: TextFormField(
+          initialValue: current,
+          keyboardType: number ? TextInputType.number : TextInputType.text,
+          onChanged: (v) => text = v,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (result == null) return;
+    final value = number ? '${(int.tryParse(result) ?? 1).clamp(1, 30)}' : result;
+    try {
+      await db.from('settings').upsert({'key': key, 'value': value});
+      if (number) {
+        prepDays.value = int.parse(value);
+      } else {
+        welcomeMessage.value = value;
+      }
+      if (mounted) _toast(context, 'تم الحفظ');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ');
     }
   }
 
@@ -408,6 +442,36 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               const SizedBox(height: 12),
             ],
             _tile(
+              Icons.soup_kitchen_outlined,
+              'قائمة التحضير',
+              'الكميات المطلوبة لليوم وغدًا',
+              () => const _OrdersLoader(prep: true),
+            ),
+            _tile(
+              Icons.bar_chart,
+              'تقرير المبيعات',
+              'اليوم والشهر والأكثر طلبًا',
+              () => const _OrdersLoader(prep: false),
+            ),
+            Card(
+              elevation: 0,
+              color: Colors.white,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.timer_outlined, color: kPrimary),
+                    title: const Text('مهلة التحضير (بالأيام)'),
+                    onTap: () => _editSetting('prep_days', '${prepDays.value}', number: true),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.waving_hand_outlined, color: kPrimary),
+                    title: const Text('رسالة الترحيب'),
+                    onTap: () => _editSetting('welcome_message', welcomeMessage.value),
+                  ),
+                ],
+              ),
+            ),
+            _tile(
               Icons.cake_outlined,
               'المنتجات',
               'إضافة وتعديل وحذف وإخفاء المنتجات والصور',
@@ -522,13 +586,53 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
+  static const _next = {'new': 'preparing', 'preparing': 'ready', 'ready': 'delivered'};
+
+  Future<void> _advance(Map<String, dynamic> r) async {
+    final status = _next['${r['status'] ?? 'new'}'];
+    if (status == null) return;
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('نقل الطلب إلى "${_labels[status]}"؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('تراجع')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false), child: const Text('بدون رسالة')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true), child: const Text('مع واتساب')),
+        ],
+      ),
+    );
+    if (send == null) return;
+    try {
+      await db.from('orders').update({'status': status}).eq('id', r['id']);
+      if (send) {
+        var phone = '${r['phone']}'.replaceAll(RegExp(r'[^0-9]'), '');
+        if (phone.startsWith('00')) phone = phone.substring(2);
+        if (phone.startsWith('0')) phone = '213${phone.substring(1)}';
+        final text = 'مرحبًا ${r['customer_name']}، طلبك ${r['code']} أصبح: ${_labels[status]}. '
+            'شكرًا لاختيارك $kStoreName';
+        await launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(text)}'),
+            mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّرت العملية. تحقق من الاتصال.');
+    }
+    await _load(silent: true);
+  }
+
   int _count(String status) => _rows.where((r) => r['status'] == status).length;
 
   @override
   Widget build(BuildContext context) {
     final q = _query.toLowerCase();
     final list = _rows.where((r) {
-      if (_filter != 'all' && r['status'] != _filter) return false;
+      if (_filter == 'today' || _filter == 'tomorrow') {
+        if (!_dueIn(r, _filter == 'today' ? 0 : 1)) return false;
+      } else if (_filter != 'all' && r['status'] != _filter) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${r['customer_name']}'.toLowerCase().contains(q) ||
           '${r['phone']}'.contains(q) ||
@@ -579,6 +683,15 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                     onSelected: (_) => setState(() => _filter = 'all'),
                   ),
                 ),
+                for (final d in const [('today', 'استلام اليوم', 0), ('tomorrow', 'استلام غدًا', 1)])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text('${d.$2} (${_rows.where((r) => _dueIn(r, d.$3)).length})'),
+                      selected: _filter == d.$1,
+                      onSelected: (_) => setState(() => _filter = d.$1),
+                    ),
+                  ),
                 for (final e in _labels.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -681,6 +794,12 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                                             ),
                                           ],
                                         ),
+                                        if (_next[status] != null)
+                                          TextButton.icon(
+                                            onPressed: () => _advance(r),
+                                            icon: const Icon(Icons.arrow_circle_left_outlined),
+                                            label: Text('نقل إلى: ${_labels[_next[status]]}'),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -701,6 +820,82 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+bool _dueIn(Map<String, dynamic> r, int days) {
+  final d = DateTime.tryParse('${r['needed_date'] ?? ''}');
+  if (d == null || r['status'] == 'delivered' || r['status'] == 'cancelled') return false;
+  final now = DateTime.now();
+  final t = DateTime(now.year, now.month, now.day + days);
+  return d.year == t.year && d.month == t.month && d.day == t.day;
+}
+
+/// يحمّل الطلبات ثم يعرض تقرير المبيعات أو قائمة التحضير
+class _OrdersLoader extends StatefulWidget {
+  final bool prep;
+  const _OrdersLoader({required this.prep});
+
+  @override
+  State<_OrdersLoader> createState() => _OrdersLoaderState();
+}
+
+class _OrdersLoaderState extends State<_OrdersLoader> {
+  late final Future<List<Map<String, dynamic>>> _future = () async {
+    final data =
+        await db.from('orders').select().order('created_at', ascending: false).limit(1000);
+    return List<Map<String, dynamic>>.from(data);
+  }();
+
+  Widget _day(String title, List<Map<String, dynamic>> rows, int days) {
+    final qty = <String, int>{};
+    for (final r in rows.where((r) => _dueIn(r, days))) {
+      for (final it in (r['items'] as List?) ?? const []) {
+        final name = '${(it as Map)['name']}';
+        qty[name] = (qty[name] ?? 0) + ((it['qty'] ?? 0) as num).toInt();
+      }
+    }
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      child: Column(
+        children: [
+          ListTile(title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
+          if (qty.isEmpty) const ListTile(dense: true, title: Text('لا توجد طلبات')),
+          for (final e in qty.entries)
+            ListTile(dense: true, title: Text(e.key), trailing: Text('× ${e.value}')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _future,
+      builder: (context, snap) {
+        final rows = snap.data;
+        if (rows == null) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: Center(
+              child: snap.hasError
+                  ? const Text('تعذّر تحميل الطلبات')
+                  : const CircularProgressIndicator(),
+            ),
+          );
+        }
+        if (!widget.prep) return SalesReportScreen(orders: rows);
+        return Scaffold(
+          appBar: AppBar(title: const Text('قائمة التحضير')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [_day('اليوم', rows, 0), _day('غدًا', rows, 1)],
+          ),
+        );
+      },
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -341,6 +342,12 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           Text(
                             '${dzd((_data[o.code]!['total'] as num).toInt())}\n${_fmtDate(_data[o.code]!['created_at'] as String?)}',
                           ),
+                          _MiniTimeline('${_data[o.code]!['status'] ?? 'new'}'),
+                          TextButton.icon(
+                            onPressed: () => _shareOrder(o.code, _data[o.code]!),
+                            icon: const Icon(Icons.share_outlined, size: 16),
+                            label: const Text('مشاركة الطلب', style: TextStyle(fontSize: 12)),
+                          ),
                           const SizedBox(height: 4),
                           Align(
                             alignment: AlignmentDirectional.centerStart,
@@ -541,7 +548,17 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      appBar: AppBar(title: Text('طلب \u200E${widget.code}\u200E')),
+      appBar: AppBar(
+        title: Text('طلب \u200E${widget.code}\u200E'),
+        actions: [
+          if (d != null)
+            IconButton(
+              tooltip: 'مشاركة الطلب',
+              icon: const Icon(Icons.share_outlined),
+              onPressed: () => _shareOrder(widget.code, d),
+            ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
@@ -697,4 +714,73 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
       ]),
     ];
   }
+}
+
+/// شريط زمني أفقي: استلام ← تحضير ← جاهز ← تسليم
+class _MiniTimeline extends StatelessWidget {
+  final String status;
+  const _MiniTimeline(this.status);
+
+  @override
+  Widget build(BuildContext context) {
+    const steps = ['new', 'preparing', 'ready', 'delivered'];
+    const names = ['استُلم', 'التحضير', 'جاهز', 'سُلّم'];
+    const icons = [Icons.receipt_long, Icons.cake, Icons.shopping_bag, Icons.check_circle];
+    final current = steps.indexOf(status);
+    if (current < 0) return const SizedBox.shrink();
+    Color color(int i) => i <= current ? const Color(0xFF2E7D32) : Colors.black26;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          for (var i = 0; i < steps.length; i++)
+            Expanded(
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                          child: Container(
+                              height: 3, color: i == 0 ? Colors.transparent : color(i))),
+                      Icon(icons[i], size: i == current ? 24 : 18, color: color(i)),
+                      Expanded(
+                          child: Container(
+                              height: 3,
+                              color: i == steps.length - 1 ? Colors.transparent : color(i + 1))),
+                    ],
+                  ),
+                  Text(
+                    names[i],
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: color(i),
+                      fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// مشاركة ملخص الطلب (دون الهاتف أو العنوان)
+void _shareOrder(String code, Map<String, dynamic> d) {
+  const labels = {
+    'new': 'تم الاستلام',
+    'preparing': 'قيد التحضير',
+    'ready': 'جاهز',
+    'delivered': 'تم التسليم',
+    'cancelled': 'ملغى',
+  };
+  final lines = <String>[
+    'طلبي من $kStoreName',
+    'رقم الطلب: $code',
+    for (final it in (d['items'] as List?) ?? const []) '• ${(it as Map)['name']} × ${it['qty']}',
+    if (d['total'] != null) 'الإجمالي: ${dzd((d['total'] as num).toInt())}',
+    'الحالة: ${labels[d['status']] ?? 'تم الاستلام'}',
+  ];
+  Share.share(lines.join('\n'));
 }
