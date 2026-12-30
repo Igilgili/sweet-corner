@@ -1297,6 +1297,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (mounted) setState(() => _invoiceBusy = false);
   }
 
+  Future<void> _editDeposit() async {
+    final r = widget.row;
+    final res = await _askFee(context, 'العربون المدفوع (د.ج)',
+        ((r['deposit_paid'] ?? 0) as num).toInt(), allowDefault: false);
+    if (res == null || !mounted) return;
+    final value = int.tryParse(res) ?? 0;
+    if (value > (r['total'] as num)) {
+      _toast(context, 'العربون أكبر من إجمالي الطلب');
+      return;
+    }
+    try {
+      await db.from('orders').update({'deposit_paid': value}).eq('id', r['id']);
+      if (mounted) setState(() => r['deposit_paid'] = value);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. هل نفّذتَ ملف deposit_capacity.sql؟');
+    }
+  }
+
   Widget _card(List<Widget> children) => Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
@@ -1452,6 +1470,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ]),
           _card([
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.payments_outlined, color: kPrimary),
+              title: Text('العربون: ${dzd(((r['deposit_paid'] ?? 0) as num).toInt())}'),
+              subtitle: Text(
+                  'المتبقي: ${dzd(((r['total'] as num) - ((r['deposit_paid'] ?? 0) as num)).toInt())}'),
+              trailing: TextButton(onPressed: _editDeposit, child: const Text('تعديل')),
+            ),
             const Text('المنتجات', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             for (final it in items)
@@ -1559,7 +1585,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       customerName: '${r['customer_name'] ?? ''}',
                       orderNumber: '${r['code'] ?? r['id']}',
                       deliveryDate: '${r['needed_date'] ?? _fmtDate(r['created_at'] as String?)}',
-                      depositPaid: 0,
+                      depositPaid: ((r['deposit_paid'] ?? 0) as num).toDouble(),
                       items: receiptItems,
                     ),
                   ),

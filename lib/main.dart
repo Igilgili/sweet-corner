@@ -2235,6 +2235,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     final neededDate = _neededDate!;
+    try {
+      final full = await db.rpc('day_is_full',
+          params: {'d': neededDate.toIso8601String().substring(0, 10)});
+      if (!mounted) return;
+      if (full == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('هذا اليوم محجوز بالكامل، اختر تاريخًا آخر')),
+        );
+        return;
+      }
+    } catch (_) {
+      // لم يُنفّذ ملف SQL بعد أو لا يوجد اتصال: نتابع
+    }
+    if (!mounted) return;
     final today = DateTime.now();
     if (neededDate.isBefore(DateTime(today.year, today.month, today.day + prepDays.value))) {
       ScaffoldMessenger.of(context).showSnackBar(

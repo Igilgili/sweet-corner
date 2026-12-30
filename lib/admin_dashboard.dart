@@ -114,6 +114,7 @@ class AdminDashboardHome extends StatefulWidget {
 
 class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   _Stats? _s;
+  List<Map<String, dynamic>> _urgent = [];
   bool _loading = true;
   int _lastNew = -1;
   Timer? _timer;
@@ -135,11 +136,16 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
     try {
       final rows = await db
           .from('orders')
-          .select('status,total,created_at,items')
+          .select()
           .order('created_at', ascending: false)
           .limit(500);
-      final s = _compute(List<Map<String, dynamic>>.from(rows));
+      final all = List<Map<String, dynamic>>.from(rows);
+      final s = _compute(all);
       if (!mounted) return;
+      _urgent = all
+          .where((r) => [0, 1, 2, 3].any((d) => _dueIn(r, d)))
+          .toList()
+        ..sort((a, b) => '${a['needed_date']}'.compareTo('${b['needed_date']}'));
       if (_lastNew >= 0 && s.newCount > _lastNew) {
         _alertNewOrder();
         _toast(context, '🔔 وصل طلب جديد');
@@ -181,6 +187,33 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
       } else {
         welcomeMessage.value = value;
       }
+      if (mounted) _toast(context, 'تم الحفظ');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ');
+    }
+  }
+
+  Future<void> _editCapacity() async {
+    var text = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('سعة اليوم الواحد'),
+        content: TextField(
+          keyboardType: TextInputType.number,
+          onChanged: (v) => text = v.trim(),
+          decoration: const InputDecoration(hintText: 'مثال: 4'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(text), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final value = int.tryParse(result ?? '');
+    if (value == null || value < 0) return;
+    try {
+      await db.from('settings').upsert({'key': 'daily_capacity', 'value': '$value'});
       if (mounted) _toast(context, 'تم الحفظ');
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر الحفظ');
@@ -385,6 +418,35 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
                   style: TextStyle(color: kMuted),
                 ),
               ),
+            if (_urgent.isNotEmpty)
+              Card(
+                color: const Color(0xFFFFF3E0),
+                elevation: 0,
+                child: Column(
+                  children: [
+                    const ListTile(
+                      title: Text('🔥 المهام المستعجلة',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    for (final r in _urgent)
+                      ListTile(
+                        dense: true,
+                        title: Text('${r['customer_name']} — ${dzd((r['total'] as num).toInt())}'),
+                        subtitle: Text('${r['needed_date']}'),
+                        trailing: Text(
+                          const ['اليوم', 'غدًا', 'بعد يومين', 'بعد 3 أيام']
+                              [[0, 1, 2, 3].firstWhere((d) => _dueIn(r, d), orElse: () => 0)],
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary),
+                        ),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => OrderDetailScreen(row: r)));
+                          _load();
+                        },
+                      ),
+                  ],
+                ),
+              ),
             if (s != null) ...[
               Row(
                 children: [
@@ -462,6 +524,11 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
                     leading: const Icon(Icons.timer_outlined, color: kPrimary),
                     title: const Text('مهلة التحضير (بالأيام)'),
                     onTap: () => _editSetting('prep_days', '${prepDays.value}', number: true),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.event_busy_outlined, color: kPrimary),
+                    title: const Text('أقصى عدد طلبات في اليوم (0 = بلا حد)'),
+                    onTap: _editCapacity,
                   ),
                   ListTile(
                     leading: const Icon(Icons.waving_hand_outlined, color: kPrimary),
