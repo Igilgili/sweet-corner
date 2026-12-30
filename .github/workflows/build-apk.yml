@@ -9,10 +9,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -83,19 +79,19 @@ jobs:
           name: sweet-corner-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
-      - name: Extract version from pubspec.yaml
-        id: version
-        run: |
-          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//' | cut -d'+' -f1 | tr -d '\r')
-          echo "name=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Create GitHub Release & Upload APK
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: ركن الحلويات ${{ steps.version.outputs.tag }}
-          files: build/app/outputs/flutter-apk/app-release.apk
-          generate_release_notes: true
+      - name: Publish release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SB_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          V=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          if ! gh release view "v$V" >/dev/null 2>&1; then
+            gh release create "v$V" build/app/outputs/flutter-apk/app-release.apk --title "v$V" --notes "Sweet Corner $V"
+          fi
+          if [ -n "$SB_KEY" ]; then
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/app-release.apk"
+            curl -fsS -X POST "https://dorzgxpkwqerrekvjlow.supabase.co/rest/v1/settings?on_conflict=key" \
+              -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" \
+              -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates" \
+              -d "[{\"key\":\"latest_version\",\"value\":\"$V\"},{\"key\":\"apk_url\",\"value\":\"$URL\"}]"
+          fi
