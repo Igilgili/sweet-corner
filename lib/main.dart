@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -1881,6 +1882,42 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   int? _wilaya;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
   bool _remembered = false; // بيانات الزبون محفوظة من طلب سابق
+  String? _mapLink; // موقع الزبون للتوصيل
+  bool _locating = false;
+
+  Future<void> _getLocation() async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
+    setState(() => _locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        say('فعّل خدمة الموقع (GPS) ثم حاول من جديد');
+      } else {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          say('لم يُسمح للتطبيق بالوصول إلى الموقع');
+        } else {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 20),
+            ),
+          );
+          if (mounted) {
+            setState(() => _mapLink =
+                'https://maps.google.com/?q=${pos.latitude.toStringAsFixed(6)},${pos.longitude.toStringAsFixed(6)}');
+          }
+        }
+      }
+    } catch (_) {
+      say('تعذّر تحديد الموقع، حاول من جديد');
+    }
+    if (mounted) setState(() => _locating = false);
+  }
 
   @override
   void initState() {
@@ -2011,6 +2048,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       parts.add(address);
       fullAddress = parts.join('، ');
     }
+    if (_isDelivery && _mapLink != null) fullAddress = '$fullAddress\n📍 $_mapLink';
     final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
 
     // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
@@ -2225,6 +2263,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 decoration: _dec('عنوان التوصيل', Icons.location_on_outlined),
                 validator: (v) =>
                     (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل' : null,
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _locating ? null : _getLocation,
+                icon: Icon(_mapLink == null ? Icons.my_location : Icons.check_circle),
+                label: Text(_locating
+                    ? 'جارٍ تحديد الموقع...'
+                    : _mapLink == null
+                        ? '📍 أرسل موقعي (اختياري)'
+                        : 'تم تحديد موقعك، اضغط للتحديث'),
               ),
               const SizedBox(height: 12),
             ],

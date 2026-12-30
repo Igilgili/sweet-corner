@@ -1325,6 +1325,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (isDelivery && address.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text('العنوان: $address'),
+              if (RegExp(r'https://maps\.google\.com/\?q=[-0-9.,]+').firstMatch(address)
+                  case final link?)
+                TextButton.icon(
+                  onPressed: () => _launch(context, Uri.parse(link[0]!)),
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('فتح الموقع على الخريطة'),
+                ),
             ],
             if (r['needed_date'] != null)
               Padding(
