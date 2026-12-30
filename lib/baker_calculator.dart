@@ -820,7 +820,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
         children: [
-          // 1. بطاقة بيانات الوصفة (بنفس ترتيب HTML)
           Card(
             elevation: 0,
             color: Colors.white,
@@ -921,7 +920,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 2. بطاقة المكونات
           Card(
             elevation: 0,
             color: Colors.white,
@@ -985,7 +983,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 3. بطاقة التكاليف الأخرى + الملخص النهائي (تصميم HTML)
           Card(
             elevation: 0,
             color: Colors.white,
@@ -1286,7 +1283,7 @@ class _SavedRecipesScreenState extends State<SavedRecipesScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('recipes').select().order('created_at', ascending: false);
-      _recipes = List>.from(rows).map(SavedRecipe.fromMap).toList();
+      _recipes = (rows as List).map((e) => SavedRecipe.fromMap(Map<String, dynamic>.from(e))).toList();
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
