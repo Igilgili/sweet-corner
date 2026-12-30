@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -309,6 +310,7 @@ final Cart cart = Cart();
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
 final ValueNotifier<String> welcomeMessage = ValueNotifier<String>(kWelcomeMessage);
+final ValueNotifier<int> prepDays = ValueNotifier<int>(1); // مهلة التحضير بالأيام
 final ValueNotifier<bool> storeIsOpen = ValueNotifier<bool>(true);
 final ValueNotifier<int> minDeliveryAmount = ValueNotifier<int>(0);
 final ValueNotifier<String> latestAppVersion = ValueNotifier<String>('');
@@ -512,6 +514,7 @@ Future<void> refreshData() async {
       if (k == 'latest_version') latestAppVersion.value = v.trim();
       if (k == 'apk_url') latestApkUrl.value = v.trim();
       if (k == 'welcome_message') welcomeMessage.value = v.trim();
+      if (k == 'prep_days') prepDays.value = int.tryParse(v) ?? 1;
     }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
@@ -710,6 +713,18 @@ class SweetCornerApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: kPrimary),
         scaffoldBackgroundColor: kCream,
+        chipTheme: ChipThemeData(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+          side: const BorderSide(color: Color(0x22000000)),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          indicatorColor: kPrimarySoft,
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: kCream,
           surfaceTintColor: Colors.transparent,
@@ -764,6 +779,7 @@ class _MainShellState extends State<MainShell> {
         if (!didPop) tabIndex.value = 0;
       },
       child: Scaffold(
+      drawer: const _AppDrawer(),
       appBar: AppBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -783,13 +799,20 @@ class _MainShellState extends State<MainShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: tabIndex.value,
-        children: const [
-          HomeScreen(),
-          ProductsScreen(),
-          CartScreen(),
-          MyOrdersScreen(),
+      body: Column(
+        children: [
+          Expanded(
+            child: IndexedStack(
+              index: tabIndex.value,
+              children: const [
+                HomeScreen(),
+                ProductsScreen(),
+                CartScreen(),
+                MyOrdersScreen(),
+              ],
+            ),
+          ),
+          if (tabIndex.value < 2) const _CartBar(),
         ],
       ),
       bottomNavigationBar: ListenableBuilder(
@@ -987,6 +1010,132 @@ class _HomeAction extends StatelessWidget {
   }
 }
 
+/// شريط سريع للسلة أسفل الرئيسية والمنتجات
+class _CartBar extends StatelessWidget {
+  const _CartBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        if (cart.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () => tabIndex.value = 2,
+            child: Row(
+              children: [
+                const Icon(Icons.shopping_bag_outlined),
+                const SizedBox(width: 8),
+                Expanded(child: Text('عرض السلة (${cart.count})')),
+                Text(dzd(cart.total), style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// القائمة الجانبية
+class _AppDrawer extends StatelessWidget {
+  const _AppDrawer();
+
+  @override
+  Widget build(BuildContext context) {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    Widget tab(IconData icon, String title, int index) => ListTile(
+          leading: Icon(icon, color: kPrimary),
+          title: Text(title),
+          selected: tabIndex.value == index,
+          onTap: () {
+            navigator.pop();
+            tabIndex.value = index;
+          },
+        );
+
+    Widget page(IconData icon, String title, Widget Function() screen) => ListTile(
+          leading: Icon(icon, color: kPrimary),
+          title: Text(title),
+          onTap: () {
+            navigator.pop();
+            navigator.push(MaterialPageRoute(builder: (_) => screen()));
+          },
+        );
+
+    return Drawer(
+      backgroundColor: kCream,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DrawerHeader(
+            decoration: const BoxDecoration(color: kPrimarySoft),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ClipOval(
+                  child: Image.asset(
+                    'assets/images/logo.png',
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Text('🍰', style: TextStyle(fontSize: 56)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  kStoreName,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
+                ),
+              ],
+            ),
+          ),
+          tab(Icons.home_outlined, 'الرئيسية', 0),
+          tab(Icons.cake_outlined, 'المنتجات', 1),
+          tab(Icons.shopping_cart_outlined, 'السلة', 2),
+          tab(Icons.receipt_long_outlined, 'طلباتي', 3),
+          const Divider(),
+          page(Icons.celebration_outlined, 'طلبية مناسبة', () => const EventOrderScreen()),
+          page(Icons.calculate_outlined, 'حاسبة المناسبات', () => const EventCalculatorScreen()),
+          page(Icons.inventory_2_outlined, 'علبة مشكلة', () => const BoxMixScreen()),
+          page(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.chat, color: kWhatsApp),
+            title: const Text('تواصل عبر واتساب'),
+            onTap: () {
+              navigator.pop();
+              openWhatsApp(messenger, 'السلام عليكم، لدي استفسار');
+            },
+          ),
+          ValueListenableBuilder<String>(
+            valueListenable: latestApkUrl,
+            builder: (context, url, _) => url.isEmpty
+                ? const SizedBox.shrink()
+                : ListTile(
+                    leading: const Icon(Icons.share_outlined, color: kPrimary),
+                    title: const Text('شارك التطبيق'),
+                    onTap: () {
+                      navigator.pop();
+                      Share.share('حمّل تطبيق $kStoreName:\n$url');
+                    },
+                  ),
+          ),
+          const SizedBox(height: 12),
+          const _SocialLinks(),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
   final String text;
   const _SectionTitle(this.text);
@@ -1052,7 +1201,8 @@ class ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 1,
+      elevation: 2,
+      shadowColor: Colors.black26,
       color: Colors.white,
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.all(4),
@@ -1065,19 +1215,18 @@ class ProductCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // الصورة تملأ أعلى البطاقة كاملًا
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ProductVisual(product: product, radius: 14),
-                    FavHeart(product: product),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProductVisual(product: product, radius: 0),
+                  FavHeart(product: product),
                     if (!product.inStock)
                       Container(
                         decoration: BoxDecoration(
                           color: const Color(0xB3FFFFFF),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.zero,
                         ),
                         alignment: Alignment.center,
                         child: Container(
@@ -1096,22 +1245,26 @@ class ProductCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                  ],
-                ),
+                ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Text(
                 product.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kBrown),
               ),
             ),
+            if (product.unit.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(product.unit, style: const TextStyle(fontSize: 12, color: kMuted)),
+              ),
             RatingBadge(productId: product.id),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -1120,35 +1273,65 @@ class ProductCard extends StatelessWidget {
                       alignment: AlignmentDirectional.centerStart,
                       child: Text(
                         dzd(product.price),
-                        style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                            fontSize: 17, color: kPrimary, fontWeight: FontWeight.w800),
                       ),
                     ),
                   ),
-                  IconButton.filled(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    tooltip: 'أضف إلى السلة',
-                    icon: const Icon(Icons.add_shopping_cart),
-                    onPressed: !product.inStock
-                        ? null
-                        : () {
-                      cart.add(product);
-                      final messenger = ScaffoldMessenger.of(context);
-                      messenger.clearSnackBars();
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text('تمت إضافة ${product.name} إلى السلة'),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                  ),
+                  const SizedBox(width: 4),
+                  _CardQuantity(product: product),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// زر الإضافة، ويتحول إلى عداد بعد إضافة المنتج
+class _CardQuantity extends StatelessWidget {
+  final Product product;
+  const _CardQuantity({required this.product});
+
+  Widget _round(IconData icon, String tip, VoidCallback? onTap) {
+    return IconButton.filled(
+      tooltip: tip,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      icon: Icon(icon),
+      onPressed: onTap,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        var qty = 0;
+        for (final l in cart.lines) {
+          if (l.product.id == product.id) qty = l.qty;
+        }
+        final add = product.inStock ? () => cart.add(product) : null;
+        if (qty == 0) return _round(Icons.add_shopping_cart, 'أضف إلى السلة', add);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _round(Icons.remove, 'إنقاص', () => cart.decrease(product)),
+            SizedBox(
+              width: 26,
+              child: Text('$qty',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            _round(Icons.add, 'زيادة', add),
+          ],
+        );
+      },
     );
   }
 }
@@ -1273,7 +1456,7 @@ class HomeScreen extends StatelessWidget {
         const _SectionTitle('منتجات مميزة'),
         const SizedBox(height: 8),
         SizedBox(
-          height: 230,
+          height: 250,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -1347,7 +1530,7 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
-  bool _bestFirst = false;
+  String _sort = 'default';
   Map<int, double> _scores = {};
 
   @override
@@ -1435,17 +1618,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FilterChip(
-                    label: const Text('⭐ أفضل الحلويات'),
-                    selected: _bestFirst,
-                    onSelected: (v) {
-                      setState(() => _bestFirst = v);
-                      if (v) _loadScores();
-                    },
-                  ),
-                ),
                 for (final n in names)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1459,6 +1631,34 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _sort,
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(14),
+                icon: const Icon(Icons.sort, color: kPrimary),
+                items: const [
+                  DropdownMenuItem(value: 'default', child: Text('الترتيب الافتراضي')),
+                  DropdownMenuItem(value: 'best', child: Text('⭐ أفضل الحلويات')),
+                  DropdownMenuItem(value: 'cheap', child: Text('💰 السعر: من الأرخص')),
+                  DropdownMenuItem(value: 'expensive', child: Text('💎 السعر: من الأغلى')),
+                ],
+                onChanged: (v) {
+                  setState(() => _sort = v ?? 'default');
+                  if (_sort == 'best') _loadScores();
+                },
+              ),
+            ),
+          ),
+        ),
         Expanded(
           child: ListenableBuilder(
             listenable: Listenable.merge([categoryFilter, productsNotifier]),
@@ -1469,7 +1669,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 final okQuery = _query.isEmpty || _normalize(p.name).contains(_normalize(_query));
                 return okCategory && okQuery;
               }).toList();
-              if (_bestFirst) {
+              if (_sort == 'cheap') list.sort((a, b) => a.price.compareTo(b.price));
+              if (_sort == 'expensive') list.sort((a, b) => b.price.compareTo(a.price));
+              if (_sort == 'best') {
                 list.sort((a, b) => (_scores[b.id] ?? 0).compareTo(_scores[a.id] ?? 0));
               }
               if (list.isEmpty) {
@@ -1484,7 +1686,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 220,
-                  childAspectRatio: 0.78,
+                  childAspectRatio: 0.70,
                 ),
                 itemCount: list.length,
                 itemBuilder: (_, i) => ProductCard(product: list[i]),
@@ -1535,7 +1737,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Widget build(BuildContext context) {
     final p = widget.product;
     return Scaffold(
-      appBar: AppBar(title: Text(p.name)),
+      appBar: AppBar(
+        title: Text(p.name),
+        actions: [
+          IconButton(
+            tooltip: 'مشاركة',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => Share.share('${p.emoji} ${p.name}\n${dzd(p.price)}\nمن $kStoreName'),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1599,7 +1810,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             const _SectionTitle('قد يعجبك أيضًا'),
             const SizedBox(height: 8),
             SizedBox(
-              height: 230,
+              height: 250,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
@@ -1979,7 +2190,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final first = DateTime(now.year, now.month, now.day + 1);
+    final first = DateTime(now.year, now.month, now.day + prepDays.value);
     final d = await showDatePicker(
       context: context,
       initialDate: _neededDate == null || _neededDate!.isBefore(first) ? first : _neededDate!,
@@ -2023,6 +2234,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     final neededDate = _neededDate!;
+    final today = DateTime.now();
+    if (neededDate.isBefore(DateTime(today.year, today.month, today.day + prepDays.value))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('نحتاج ${prepDays.value} يوم على الأقل للتحضير، اختر تاريخًا آخر')),
+      );
+      return;
+    }
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final soldOut = cart.lines

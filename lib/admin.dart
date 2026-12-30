@@ -976,6 +976,30 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String _filter = 'all';
+  String _search = '';
+
+  /// هل موعد استلام الطلب بعد عدد الأيام المحدد من اليوم؟
+  bool _dueIn(Map<String, dynamic> r, int days) {
+    final d = DateTime.tryParse('${r['needed_date'] ?? ''}');
+    if (d == null || r['status'] == 'delivered' || r['status'] == 'cancelled') return false;
+    final now = DateTime.now();
+    final t = DateTime(now.year, now.month, now.day + days);
+    return d.year == t.year && d.month == t.month && d.day == t.day;
+  }
+
+  Future<void> _editPrepDays() async {
+    final res = await _askFee(context, 'أقل مهلة للتحضير (بالأيام)', prepDays.value,
+        allowDefault: false);
+    if (res == null) return;
+    final days = (int.tryParse(res) ?? 1).clamp(1, 30).toInt();
+    try {
+      await db.from('settings').upsert({'key': 'prep_days', 'value': '$days'});
+      prepDays.value = days;
+      if (mounted) _toast(context, 'تم الحفظ: $days يوم');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
+    }
+  }
 
   @override
   void initState() {
@@ -990,7 +1014,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
           .from('orders')
           .select()
           .order('created_at', ascending: false)
-          .limit(300);
+          .limit(1000);
       _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل الطلبات');
@@ -1002,14 +1026,47 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final list = _filter == 'all'
-        ? _rows
-        : _rows.where((r) => r['status'] == _filter).toList();
+    final byFilter = switch (_filter) {
+      'all' => _rows,
+      'today' => _rows.where((r) => _dueIn(r, 0)).toList(),
+      'tomorrow' => _rows.where((r) => _dueIn(r, 1)).toList(),
+      _ => _rows.where((r) => r['status'] == _filter).toList(),
+    };
+    final q = _search.toLowerCase();
+    final list = q.isEmpty
+        ? byFilter
+        : byFilter
+            .where((r) =>
+                '${r['customer_name']} ${r['phone']} ${r['code']}'.toLowerCase().contains(q))
+            .toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الطلبات')),
+      appBar: AppBar(
+        title: const Text('الطلبات'),
+        actions: [
+          IconButton(
+            tooltip: 'تقرير المبيعات',
+            icon: const Icon(Icons.bar_chart),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => SalesReportScreen(orders: _rows)),
+            ),
+          ),
+          IconButton(
+            tooltip: 'مهلة التحضير',
+            icon: const Icon(Icons.timer_outlined),
+            onPressed: _editPrepDays,
+          ),
+        ],
+      ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: TextField(
+              onChanged: (v) => setState(() => _search = v.trim()),
+              decoration: _decoration('ابحث بالاسم أو الهاتف أو رقم الطلب', Icons.search),
+            ),
+          ),
           SizedBox(
             height: 52,
             child: ListView(
@@ -1024,6 +1081,15 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                     onSelected: (_) => setState(() => _filter = 'all'),
                   ),
                 ),
+                for (final d in const [('today', 'استلام اليوم', 0), ('tomorrow', 'استلام غدًا', 1)])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text('${d.$2} (${_rows.where((r) => _dueIn(r, d.$3)).length})'),
+                      selected: _filter == d.$1,
+                      onSelected: (_) => setState(() => _filter = d.$1),
+                    ),
+                  ),
                 for (final e in _statusLabels.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -3352,6 +3418,75 @@ class _BannerEditScreenState extends State<BannerEditScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+//  تقرير المبيعات
+// ============================================================
+class SalesReportScreen extends StatelessWidget {
+  final List<Map<String, dynamic>> orders;
+  const SalesReportScreen({super.key, required this.orders});
+
+  Widget _tile(String title, Iterable<Map<String, dynamic>> rows) {
+    final total = rows.fold<int>(0, (s, r) => s + ((r['total'] ?? 0) as num).toInt());
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      child: ListTile(
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Text('عدد الطلبات: ${rows.length}'),
+        trailing: Text(
+          dzd(total),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kPrimary),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final valid = orders.where((r) => r['status'] != 'cancelled').toList();
+    DateTime? date(Map<String, dynamic> r) =>
+        DateTime.tryParse('${r['created_at'] ?? ''}')?.toLocal();
+    final month = valid.where((r) {
+      final d = date(r);
+      return d != null && d.year == now.year && d.month == now.month;
+    }).toList();
+    final today = month.where((r) => date(r)!.day == now.day).toList();
+
+    final sold = <String, int>{};
+    for (final r in month) {
+      for (final it in (r['items'] as List?) ?? const []) {
+        final name = '${(it as Map)['name']}';
+        sold[name] = (sold[name] ?? 0) + ((it['qty'] ?? 0) as num).toInt();
+      }
+    }
+    final top = sold.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('تقرير المبيعات')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _tile('اليوم', today),
+          _tile('هذا الشهر', month),
+          _tile('آخر ${orders.length} طلب', valid),
+          const SizedBox(height: 16),
+          const Text('الأكثر طلبًا هذا الشهر', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (top.isEmpty) const Text('لا توجد بيانات بعد'),
+          for (final e in top.take(5))
+            ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value}')),
+          const SizedBox(height: 8),
+          const Text(
+            'المبالغ تشمل كل الطلبات غير الملغاة، مع رسوم التوصيل.',
+            style: TextStyle(fontSize: 12, color: kMuted),
+          ),
+        ],
       ),
     );
   }
