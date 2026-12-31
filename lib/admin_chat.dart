@@ -1,0 +1,641 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'main.dart';
+
+// ============================================================
+// lib/admin_chat.dart — دردشة المدراء الاحترافية
+// - رسائل فورية (Supabase Realtime)
+// - إرسال صور (كاميرا / معرض) وملفات (PDF, Excel, Word...)
+// - عدّاد رسائل غير مقروءة على أيقونة الجرس (AdminChatNotifier)
+// - تنبيه صوتي + اهتزاز + شريط تنبيه فوري في الواجهة
+// ============================================================
+
+const String kAdminChatBucket = 'admin_chat_media';
+
+/// مدير حالة الإشعارات الفورية لدردشة المدراء (مربوط بأيقونة الجرس في الواجهة)
+class AdminChatNotifier {
+  AdminChatNotifier._();
+
+  static final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
+  static bool _started = false;
+  static bool isChatOpen = false;
+  static RealtimeChannel? _channel;
+  static int? _lastSeenId;
+
+  /// شغّل المراقبة الفورية مرة واحدة عند فتح التطبيق أو لوحة التحكم
+  static void startListening(GlobalKey<ScaffoldMessengerState>? messengerKey) {
+    if (_started) return;
+    _started = true;
+
+    _channel = db.channel('public:admin_chat_notify')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'admin_chat',
+        callback: (payload) {
+          final row = payload.newRecord;
+          final id = (row['id'] as num?)?.toInt();
+          if (id != null && id == _lastSeenId) return;
+          _lastSeenId = id;
+
+          if (!isChatOpen) {
+            unreadCount.value = unreadCount.value + 1;
+            SystemSound.play(SystemSoundType.alert);
+            HapticFeedback.mediumImpact();
+
+            final sender = '${row['sender_name'] ?? 'مدير'}';
+            final type = '${row['msg_type'] ?? 'text'}';
+            final body = type == 'image'
+                ? 'أرسل صورة'
+                : type == 'file'
+                    ? 'أرسل ملفاً: ${row['file_name'] ?? ''}'
+                    : '${row['message'] ?? ''}';
+
+            messengerKey?.currentState?.showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: kBrown,
+                duration: const Duration(seconds: 4),
+                content: Row(
+                  children: [
+                    const Icon(Icons.notifications_active, color: Colors.amber, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'لديك رسالة من $sender: $body',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+        },
+      )
+      ..subscribe();
+  }
+
+  static void markAllRead() {
+    unreadCount.value = 0;
+  }
+
+  static void dispose() {
+    _channel?.unsubscribe();
+    _channel = null;
+    _started = false;
+  }
+}
+
+/// أيقونة جرس جاهزة مع شارة حمراء لعدد الرسائل غير المقروءة
+class AdminChatBellButton extends StatelessWidget {
+  final String adminName;
+  const AdminChatBellButton({super.key, this.adminName = 'مدير'});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: AdminChatNotifier.unreadCount,
+      builder: (context, count, _) {
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            IconButton(
+              tooltip: 'دردشة المدراء',
+              icon: const Icon(Icons.notifications_outlined),
+              onPressed: () {
+                AdminChatNotifier.markAllRead();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AdminChatScreen(adminName: adminName),
+                  ),
+                );
+              },
+            ),
+            if (count > 0)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    count > 9 ? '9+' : '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class AdminChatScreen extends StatefulWidget {
+  final String adminName;
+
+  const AdminChatScreen({
+    super.key,
+    this.adminName = 'مدير',
+  });
+
+  @override
+  State<AdminChatScreen> createState() => _AdminChatScreenState();
+}
+
+class _AdminChatScreenState extends State<AdminChatScreen> {
+  final _msgCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  final _imagePicker = ImagePicker();
+  late final Stream<List<Map<String, dynamic>>> _stream;
+
+  bool _sending = false;
+  bool _uploading = false;
+  late String _myName;
+
+  @override
+  void initState() {
+    super.initState();
+    AdminChatNotifier.isChatOpen = true;
+    AdminChatNotifier.markAllRead();
+    _myName = widget.adminName.trim().isEmpty ? 'مدير' : widget.adminName.trim();
+    _stream = db
+        .from('admin_chat')
+        .stream(primaryKey: ['id'])
+        .order('created_at', ascending: true);
+  }
+
+  @override
+  void dispose() {
+    AdminChatNotifier.isChatOpen = false;
+    _msgCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _sendText() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+
+    setState(() => _sending = true);
+    try {
+      await db.from('admin_chat').insert({
+        'sender_name': _myName,
+        'message': text,
+        'msg_type': 'text',
+      });
+      _msgCtrl.clear();
+      _scrollToBottom();
+    } catch (_) {
+      _showErr('تعذّر إرسال الرسالة. تحقق من اتصال الإنترنت أو جدول admin_chat.');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _pickAndSendImage(ImageSource source) async {
+    try {
+      final picked = await _imagePicker.pickImage(source: source, imageQuality: 75);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final ext = picked.name.contains('.') ? picked.name.split('.').last : 'jpg';
+      final path = 'images/${DateTime.now().millisecondsSinceEpoch}.$ext';
+      await _uploadAndInsert(
+        bytes: bytes,
+        storagePath: path,
+        fileName: picked.name,
+        msgType: 'image',
+        contentType: 'image/$ext',
+      );
+    } catch (_) {
+      _showErr('تعذّر إرسال الصورة.');
+    }
+  }
+
+  Future<void> _pickAndSendFile() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(withData: true);
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      final bytes = file.bytes;
+      if (bytes == null) {
+        _showErr('تعذّر قراءة الملف.');
+        return;
+      }
+      final safeName = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final path = 'files/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      await _uploadAndInsert(
+        bytes: bytes,
+        storagePath: path,
+        fileName: file.name,
+        msgType: 'file',
+      );
+    } catch (_) {
+      _showErr('تعذّر إرسال الملف.');
+    }
+  }
+
+  Future<void> _uploadAndInsert({
+    required Uint8List bytes,
+    required String storagePath,
+    required String fileName,
+    required String msgType,
+    String? contentType,
+  }) async {
+    setState(() => _uploading = true);
+    try {
+      await db.storage.from(kAdminChatBucket).uploadBinary(
+            storagePath,
+            bytes,
+            fileOptions: FileOptions(
+              upsert: true,
+              contentType: contentType,
+            ),
+          );
+      final publicUrl = db.storage.from(kAdminChatBucket).getPublicUrl(storagePath);
+
+      await db.from('admin_chat').insert({
+        'sender_name': _myName,
+        'message': msgType == 'image' ? 'صورة' : fileName,
+        'msg_type': msgType,
+        'media_url': publicUrl,
+        'file_name': fileName,
+      });
+      _scrollToBottom();
+    } catch (_) {
+      _showErr('تعذّر رفع المرفق. تأكد من إنشاء bucket ($kAdminChatBucket) في Supabase Storage.');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  void _showErr(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _showAttachSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: kPrimary),
+              title: const Text('التقاط صورة بالكاميرا'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndSendImage(ImageSource.camera);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: kPrimary),
+              title: const Text('اختيار صورة من المعرض'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndSendImage(ImageSource.gallery);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file, color: kPrimary),
+              title: const Text('إرسال ملف (PDF / Excel / Word...)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndSendFile();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteMessage(int id) async {
+    try {
+      await db.from('admin_chat').delete().eq('id', id);
+    } catch (_) {
+      _showErr('تعذّر حذف الرسالة');
+    }
+  }
+
+  Future<void> _changeName() async {
+    final ctrl = TextEditingController(text: _myName);
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('اسمك في الدردشة'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            hintText: 'مثال: منير',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (res != null && res.isNotEmpty && mounted) {
+      setState(() => _myName = res);
+    }
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      _showErr('تعذّر فتح الرابط.');
+    }
+  }
+
+  void _previewImage(String url) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: InteractiveViewer(
+          child: Image.network(url, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+
+  String _formatTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    try {
+      final dt = DateTime.parse(iso).toLocal();
+      final h = dt.hour.toString().padLeft(2, '0');
+      final m = dt.minute.toString().padLeft(2, '0');
+      return '$h:$m';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('دردشة المدراء'),
+        actions: [
+          TextButton.icon(
+            onPressed: _changeName,
+            icon: const Icon(Icons.person_outline, size: 18),
+            label: Text(_myName, style: const TextStyle(fontSize: 13)),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_uploading)
+            const LinearProgressIndicator(minHeight: 3),
+          Expanded(
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: _stream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'تعذّر تحميل الرسائل. تأكد من إنشاء جدول admin_chat وتفعيل Realtime في Supabase.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: kMuted),
+                      ),
+                    ),
+                  );
+                }
+
+                final msgs = snapshot.data ?? [];
+                if (msgs.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'لا توجد رسائل بعد. ابدأ المحادثة أو أرسل صورة/ملفاً!',
+                      style: TextStyle(color: kMuted),
+                    ),
+                  );
+                }
+
+                _scrollToBottom();
+
+                return ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.all(12),
+                  itemCount: msgs.length,
+                  itemBuilder: (context, i) {
+                    final m = msgs[i];
+                    final id = (m['id'] as num?)?.toInt();
+                    final sender = '${m['sender_name'] ?? 'مدير'}';
+                    final text = '${m['message'] ?? ''}';
+                    final msgType = '${m['msg_type'] ?? 'text'}';
+                    final mediaUrl = '${m['media_url'] ?? ''}';
+                    final fileName = '${m['file_name'] ?? 'ملف'}';
+                    final time = _formatTime('${m['created_at'] ?? ''}');
+                    final isMe = sender == _myName;
+
+                    return Align(
+                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      child: GestureDetector(
+                        onLongPress: id == null
+                            ? null
+                            : () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('حذف الرسالة؟'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.of(ctx).pop(false),
+                                        child: const Text('إلغاء'),
+                                      ),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                        onPressed: () => Navigator.of(ctx).pop(true),
+                                        child: const Text('حذف'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) _deleteMessage(id);
+                              },
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.78,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isMe ? kPrimarySoft : Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isMe ? kPrimary.withOpacity(0.25) : Colors.black12,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    sender,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: isMe ? kPrimary : kBrown,
+                                    ),
+                                  ),
+                                  if (time.isNotEmpty) ...[
+                                    const SizedBox(width: 8),
+                                    Text(time, style: const TextStyle(fontSize: 10, color: kMuted)),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              if (msgType == 'image' && mediaUrl.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () => _previewImage(mediaUrl),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.network(
+                                      mediaUrl,
+                                      width: 220,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const Text('تعذّر تحميل الصورة'),
+                                    ),
+                                  ),
+                                )
+                              else if (msgType == 'file' && mediaUrl.isNotEmpty)
+                                InkWell(
+                                  onTap: () => _openUrl(mediaUrl),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: kCream,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.insert_drive_file_outlined, color: kPrimary),
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                          child: Text(
+                                            fileName,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              color: kBrown,
+                                              decoration: TextDecoration.underline,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              else
+                                Text(text, style: const TextStyle(fontSize: 14, color: kBrown)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              color: Colors.white,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'إرفاق صورة أو ملف',
+                    onPressed: _uploading ? null : _showAttachSheet,
+                    icon: const Icon(Icons.attach_file, color: kBrown),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _msgCtrl,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendText(),
+                      decoration: InputDecoration(
+                        hintText: 'اكتب رسالة للمدراء...',
+                        isDense: true,
+                        filled: true,
+                        fillColor: kCream,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  CircleAvatar(
+                    backgroundColor: kPrimary,
+                    child: IconButton(
+                      onPressed: _sending ? null : _sendText,
+                      icon: _sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.send, color: Colors.white, size: 20),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
