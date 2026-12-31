@@ -91,16 +91,3 @@ Future<void> unregisterAdminPush() async {
     if (token != null) await db.from('admin_devices').delete().eq('token', token);
   } catch (_) {}
 }
-
-/// ربط محادثة الزبون بهذا الهاتف ليصله رد الإدارة
-Future<void> linkSupport(String thread) async {
-  if (!cloudReady) return;
-  try {
-    await _init();
-    final token = await FirebaseMessaging.instance.getToken();
-    if (token == null) return;
-    await db.rpc('support_register', params: {'p_thread': thread, 'p_token': token});
-  } catch (e) {
-    debugPrint('push: $e');
-  }
-}

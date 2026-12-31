@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,7 +10,6 @@ import 'events.dart';
 import 'bell.dart';
 import 'invoice.dart';
 import 'main.dart';
-import 'order_receipt_card.dart';
 import 'push.dart';
 import 'reviews.dart';
 
@@ -432,15 +430,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           color: _hex(r['color'] as String?),
           child: images.isEmpty
               ? Center(child: Text(emoji, style: const TextStyle(fontSize: 26)))
-              : CachedNetworkImage(
-                  imageUrl: images.first.toString(),
+              : Image.network(
+                  images.first.toString(),
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => Center(
-                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
-                  ),
-                  errorWidget: (_, __, ___) => Center(
-                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
-                  ),
+                  errorBuilder: (_, __, ___) =>
+                      Center(child: Text(emoji, style: const TextStyle(fontSize: 26))),
                 ),
         ),
       ),
@@ -580,24 +574,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       _toast(context, 'الحد الأقصى $_maxImages صور لكل منتج');
       return;
     }
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      imageQuality: 80,
+    );
+    if (file == null) return;
+    setState(() => _uploading = true);
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1280,
-        imageQuality: 80,
-      );
-      if (file == null) return;
-
       final bytes = await file.readAsBytes();
-      if (bytes.length > 25 * 1024 * 1024) {
-        if (mounted) {
-          _toast(context, 'حجم الصورة كبير جداً (الحد الأقصى 25 ميجابايت).');
-        }
-        return;
-      }
-
-      if (mounted) setState(() => _uploading = true);
-
       final dot = file.name.lastIndexOf('.');
       var ext = dot >= 0 ? file.name.substring(dot + 1).toLowerCase() : 'jpg';
       if (!['jpg', 'jpeg', 'png', 'webp'].contains(ext)) ext = 'jpg';
@@ -612,22 +597,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: type));
       final url = db.storage.from(_bucket).getPublicUrl(path);
       if (mounted) setState(() => _images.add(url));
-    } on PlatformException catch (e) {
-      if (mounted) {
-        _toast(
-          context,
-          e.code.toLowerCase().contains('camera')
-              ? 'تعذّر الوصول إلى الكاميرا. تحقق من الأذونات.'
-              : 'تعذّر الوصول إلى المعرض. تحقق من الأذونات.',
-        );
-      }
     } catch (_) {
       if (mounted) {
         _toast(context, 'تعذّر رفع الصورة. تأكد من إعداد مخزن الصور في Supabase.');
       }
-    } finally {
-      if (mounted) setState(() => _uploading = false);
     }
+    if (mounted) setState(() => _uploading = false);
   }
 
   Future<void> _save() async {
@@ -705,20 +680,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             Positioned.fill(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
-                child: CachedNetworkImage(
-                  imageUrl: _images[index],
+                child: Image.network(
+                  _images[index],
                   fit: BoxFit.cover,
-                  placeholder: (_, __) => const ColoredBox(
-                    color: Colors.black12,
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-                  errorWidget: (_, __, ___) => const ColoredBox(
+                  errorBuilder: (_, __, ___) => const ColoredBox(
                     color: Colors.black12,
                     child: Icon(Icons.broken_image),
                   ),
@@ -1010,30 +975,6 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String _filter = 'all';
-  String _search = '';
-
-  /// هل موعد استلام الطلب بعد عدد الأيام المحدد من اليوم؟
-  bool _dueIn(Map<String, dynamic> r, int days) {
-    final d = DateTime.tryParse('${r['needed_date'] ?? ''}');
-    if (d == null || r['status'] == 'delivered' || r['status'] == 'cancelled') return false;
-    final now = DateTime.now();
-    final t = DateTime(now.year, now.month, now.day + days);
-    return d.year == t.year && d.month == t.month && d.day == t.day;
-  }
-
-  Future<void> _editPrepDays() async {
-    final res = await _askFee(context, 'أقل مهلة للتحضير (بالأيام)', prepDays.value,
-        allowDefault: false);
-    if (res == null) return;
-    final days = (int.tryParse(res) ?? 1).clamp(1, 30).toInt();
-    try {
-      await db.from('settings').upsert({'key': 'prep_days', 'value': '$days'});
-      prepDays.value = days;
-      if (mounted) _toast(context, 'تم الحفظ: $days يوم');
-    } catch (_) {
-      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
-    }
-  }
 
   @override
   void initState() {
@@ -1048,7 +989,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
           .from('orders')
           .select()
           .order('created_at', ascending: false)
-          .limit(1000);
+          .limit(300);
       _rows = List<Map<String, dynamic>>.from(rows);
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر تحميل الطلبات');
@@ -1060,47 +1001,14 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final byFilter = switch (_filter) {
-      'all' => _rows,
-      'today' => _rows.where((r) => _dueIn(r, 0)).toList(),
-      'tomorrow' => _rows.where((r) => _dueIn(r, 1)).toList(),
-      _ => _rows.where((r) => r['status'] == _filter).toList(),
-    };
-    final q = _search.toLowerCase();
-    final list = q.isEmpty
-        ? byFilter
-        : byFilter
-            .where((r) =>
-                '${r['customer_name']} ${r['phone']} ${r['code']}'.toLowerCase().contains(q))
-            .toList();
+    final list = _filter == 'all'
+        ? _rows
+        : _rows.where((r) => r['status'] == _filter).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('الطلبات'),
-        actions: [
-          IconButton(
-            tooltip: 'تقرير المبيعات',
-            icon: const Icon(Icons.bar_chart),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => SalesReportScreen(orders: _rows)),
-            ),
-          ),
-          IconButton(
-            tooltip: 'مهلة التحضير',
-            icon: const Icon(Icons.timer_outlined),
-            onPressed: _editPrepDays,
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('الطلبات')),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: TextField(
-              onChanged: (v) => setState(() => _search = v.trim()),
-              decoration: _decoration('ابحث بالاسم أو الهاتف أو رقم الطلب', Icons.search),
-            ),
-          ),
           SizedBox(
             height: 52,
             child: ListView(
@@ -1115,15 +1023,6 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                     onSelected: (_) => setState(() => _filter = 'all'),
                   ),
                 ),
-                for (final d in const [('today', 'استلام اليوم', 0), ('tomorrow', 'استلام غدًا', 1)])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Text('${d.$2} (${_rows.where((r) => _dueIn(r, d.$3)).length})'),
-                      selected: _filter == d.$1,
-                      onSelected: (_) => setState(() => _filter = d.$1),
-                    ),
-                  ),
                 for (final e in _statusLabels.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1331,24 +1230,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (mounted) setState(() => _invoiceBusy = false);
   }
 
-  Future<void> _editDeposit() async {
-    final r = widget.row;
-    final res = await _askFee(context, 'العربون المدفوع (د.ج)',
-        ((r['deposit_paid'] ?? 0) as num).toInt(), allowDefault: false);
-    if (res == null || !mounted) return;
-    final value = int.tryParse(res) ?? 0;
-    if (value > (r['total'] as num)) {
-      _toast(context, 'العربون أكبر من إجمالي الطلب');
-      return;
-    }
-    try {
-      await db.from('orders').update({'deposit_paid': value}).eq('id', r['id']);
-      if (mounted) setState(() => r['deposit_paid'] = value);
-    } catch (_) {
-      if (mounted) _toast(context, 'تعذّر الحفظ. هل نفّذتَ ملف deposit_capacity.sql؟');
-    }
-  }
-
   Widget _card(List<Widget> children) => Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
@@ -1443,13 +1324,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (isDelivery && address.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text('العنوان: $address'),
-              if (RegExp(r'https://maps\.google\.com/\?q=[-0-9.,]+').firstMatch(address)
-                  case final link?)
-                TextButton.icon(
-                  onPressed: () => _launch(context, Uri.parse(link[0]!)),
-                  icon: const Icon(Icons.map_outlined),
-                  label: const Text('فتح الموقع على الخريطة'),
-                ),
             ],
             if (r['needed_date'] != null)
               Padding(
@@ -1504,14 +1378,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
           ]),
           _card([
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.payments_outlined, color: kPrimary),
-              title: Text('العربون: ${dzd(((r['deposit_paid'] ?? 0) as num).toInt())}'),
-              subtitle: Text(
-                  'المتبقي: ${dzd(((r['total'] as num) - ((r['deposit_paid'] ?? 0) as num)).toInt())}'),
-              trailing: TextButton(onPressed: _editDeposit, child: const Text('تعديل')),
-            ),
             const Text('المنتجات', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             for (final it in items)
@@ -1598,36 +1464,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 label: const Text('مشاركة'),
               ),
             ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              onPressed: () {
-                final receiptItems = items
-                    .map((it) => ReceiptOrderItem(
-                          name: '${it['name'] ?? ''}',
-                          quantity: ((it['qty'] ?? 1) as num).toDouble(),
-                          unit: '${it['unit'] ?? 'حبة'}',
-                          unitPrice: ((it['price'] ?? 0) as num).toDouble(),
-                        ))
-                    .toList();
-
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => OrderReceiptPage(
-                      customerName: '${r['customer_name'] ?? ''}',
-                      orderNumber: '${r['code'] ?? r['id']}',
-                      deliveryDate: '${r['needed_date'] ?? _fmtDate(r['created_at'] as String?)}',
-                      depositPaid: ((r['deposit_paid'] ?? 0) as num).toDouble(),
-                      items: receiptItems,
-                    ),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.image_outlined),
-              label: const Text('بطاقة صورة للزبون (واتساب / تيليجرام)'),
-            ),
           ),
         ],
       ),
@@ -3019,40 +2855,6 @@ class AdminBannersScreen extends StatefulWidget {
 }
 
 class _AdminBannersScreenState extends State<AdminBannersScreen> {
-  Future<void> _editWelcome() async {
-    var text = welcomeMessage.value;
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('رسالة الترحيب'),
-        content: TextFormField(
-          initialValue: text,
-          onChanged: (v) => text = v,
-          maxLength: 80,
-          decoration: const InputDecoration(helperText: 'اتركها فارغة لإخفاء الشريط'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(text.trim()),
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-    if (result == null) return;
-    try {
-      await db.from('settings').upsert({'key': 'welcome_message', 'value': result});
-      welcomeMessage.value = result;
-      if (mounted) _toast(context, 'تم حفظ رسالة الترحيب');
-    } catch (_) {
-      if (mounted) _toast(context, 'تعذّر الحفظ. تحقق من الاتصال.');
-    }
-  }
-
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
 
@@ -3093,16 +2895,7 @@ class _AdminBannersScreenState extends State<AdminBannersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('البانرات'),
-        actions: [
-          TextButton.icon(
-            onPressed: _editWelcome,
-            icon: const Icon(Icons.waving_hand_outlined),
-            label: const Text('رسالة الترحيب'),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('البانرات')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _open(),
         icon: const Icon(Icons.add),
@@ -3460,18 +3253,21 @@ class _BannerEditScreenState extends State<BannerEditScreen> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('إظهار البانر'),
+              title: const Text('مفعّل'),
               value: _active,
               onChanged: (v) => setState(() => _active = v),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-              ),
               onPressed: _saving ? null : _save,
-              icon: const Icon(Icons.save_outlined),
-              label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ'),
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: const Text('حفظ'),
             ),
           ],
         ),
