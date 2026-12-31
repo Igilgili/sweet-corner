@@ -63,6 +63,19 @@ jobs:
           mkdir -p "$HOME/.android"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
 
+      - name: Force compileSdk 36
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/sdk.gradle <<'EOF'
+          allprojects {
+            afterEvaluate { p ->
+              if (p.plugins.hasPlugin('com.android.library')) {
+                p.android.compileSdk = 36
+              }
+            }
+          }
+          EOF
+
       - name: Build APK
         env:
           ANDROID_USER_HOME: /home/runner/.android
