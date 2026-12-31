@@ -70,7 +70,7 @@ Future<void> _copy(BuildContext context, String text) async {
   if (context.mounted) _toast(context, 'تم النسخ');
 }
 
-Future<void> _copyCsv(BuildContext context, List<Map<String, dynamic>> rows) {
+Future<void> exportOrdersCsv(BuildContext context, List<Map<String, dynamic>> rows) {
   String cell(Object? v) {
     var t = '${v ?? ''}';
     if (t.startsWith(RegExp(r'[=+\-@]'))) t = "'$t";
@@ -797,7 +797,7 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
           IconButton(
             tooltip: 'نسخ الطلبات (CSV)',
             icon: const Icon(Icons.copy_all_outlined),
-            onPressed: _rows.isEmpty ? null : () => _copyCsv(context, _rows),
+            onPressed: _rows.isEmpty ? null : () => exportOrdersCsv(context, _rows),
           ),
         ],
       ),
@@ -1057,7 +1057,7 @@ class _OrdersLoaderState extends State<_OrdersLoader> {
             ),
           );
         }
-        if (!widget.prep) return _SalesReport(rows: rows);
+        if (!widget.prep) return SalesReportScreen(orders: rows);
         return Scaffold(
           appBar: AppBar(title: const Text('قائمة التحضير')),
           body: ListView(
@@ -1071,9 +1071,9 @@ class _OrdersLoaderState extends State<_OrdersLoader> {
 }
 
 /// تقرير المبيعات (الطلبات الملغاة لا تُحتسب)
-class _SalesReport extends StatelessWidget {
+class SalesReportScreen extends StatelessWidget {
   final List<Map<String, dynamic>> rows;
-  const _SalesReport({required this.rows});
+  const SalesReportScreen({super.key, required List<Map<String, dynamic>> orders}) : rows = orders;
 
   @override
   Widget build(BuildContext context) {
