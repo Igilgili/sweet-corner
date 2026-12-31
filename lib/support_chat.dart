@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
+import 'push.dart';
 
 // دردشة الزبون مع الإدارة
 
@@ -142,6 +143,7 @@ class _SupportChatState extends State<SupportChatScreen> {
     _thread = widget.adminThread ?? await _myThread();
     final p = await SharedPreferences.getInstance();
     _name = p.getString('support_name') ?? 'زبون';
+    if (!_admin) linkSupport(_thread!);
     await _load();
     if (!mounted) return;
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _load());

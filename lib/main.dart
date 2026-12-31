@@ -2975,4 +2975,264 @@ class HeroBannerCard extends StatelessWidget {
             child: Image.asset(
               'assets/images/banner.jpg',
               width: double.infinity,
-              f
+              fit: BoxFit.fitWidth,
+              errorBuilder: (_, __, ___) => Container(
+                height: 195,
+                color: kPrimary,
+                alignment: Alignment.center,
+                child: const Text(
+                  'أشهى الحلويات لكل مناسباتك',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // البانرات الديناميكية القادمة من لوحة الإدارة (Supabase)
+    final colors = kBannerThemes[b['theme']] ?? kBannerThemes['pink']!;
+    final title = '${b['title'] ?? ''}';
+    final subtitle = '${b['subtitle'] ?? ''}'.trim();
+    final rawEmoji = '${b['emoji'] ?? ''}'.trim();
+    final emoji = rawEmoji.isEmpty ? '🎉' : rawEmoji;
+    final buttonLabel = '${b['button_label'] ?? ''}'.trim();
+    final category = '${b['category'] ?? ''}'.trim();
+    final code = '${b['code'] ?? ''}'.trim();
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: colors,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    height: 1.3,
+                  ),
+                ),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+                if (buttonLabel.isNotEmpty || code.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (buttonLabel.isNotEmpty)
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: kPrimary,
+                          ),
+                          onPressed: !interactive
+                              ? () {}
+                              : () {
+                                  categoryFilter.value =
+                                      category.isEmpty ? 'الكل' : category;
+                                  tabIndex.value = 1;
+                                },
+                          child: Text(buttonLabel),
+                        ),
+                      if (code.isNotEmpty)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: !interactive
+                              ? null
+                              : () {
+                                  Clipboard.setData(ClipboardData(text: code));
+                                  final m = ScaffoldMessenger.of(context);
+                                  m.clearSnackBars();
+                                  m.showSnackBar(
+                                    SnackBar(content: Text('تم نسخ الكود $code')),
+                                  );
+                                },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: Colors.white70),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'الكود: \u200E$code\u200E',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(
+                                  Icons.copy,
+                                  size: 14,
+                                  color: Colors.white70,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(emoji, style: const TextStyle(fontSize: 60)),
+        ],
+      ),
+    );
+  }
+}
+
+/// عدّ تنازلي حتى نهاية العرض
+class _Countdown extends StatefulWidget {
+  final DateTime? end;
+  const _Countdown({required this.end});
+
+  @override
+  State<_Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<_Countdown> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.end != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final end = widget.end;
+    if (end == null) return const SizedBox.shrink();
+    final left = end.difference(DateTime.now());
+    String two(int n) => n.toString().padLeft(2, '0');
+    final clock =
+        '\u200E${two(left.inHours % 24)}:${two(left.inMinutes % 60)}:${two(left.inSeconds % 60)}\u200E';
+    return Text(
+      left.isNegative
+          ? 'انتهى العرض'
+          : '⏳ ينتهي خلال ${left.inDays > 0 ? '${left.inDays} يوم و ' : ''}$clock',
+      style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+    );
+  }
+}
+
+/// خيارات مشاركة المنتج
+void showProductShare(BuildContext context, Product p) {
+  final link = latestApkUrl.value;
+  final text = '${p.emoji} ${p.name}\n${dzd(p.price)} ${p.unit}\nمن $kStoreName'
+      '${link.isEmpty ? '' : '\nحمّل التطبيق: $link'}';
+  final messenger = ScaffoldMessenger.of(context);
+
+  Future<void> shareWithImage() async {
+    if (p.images.isNotEmpty) {
+      try {
+        final path = Uri.parse(p.images.first).pathSegments.last;
+        final bytes = await db.storage.from('product-images').download(path);
+        final ext = path.split('.').last.toLowerCase();
+        final type = ext == 'png'
+            ? 'image/png'
+            : ext == 'webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+        await Share.shareXFiles([XFile.fromData(bytes, mimeType: type, name: path)], text: text);
+        return;
+      } catch (_) {}
+    }
+    await Share.share(text);
+  }
+
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.image_outlined, color: kPrimary),
+            title: const Text('مشاركة مع الصورة'),
+            onTap: () {
+              Navigator.pop(sheet);
+              shareWithImage();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat, color: kWhatsApp),
+            title: const Text('إرسال عبر واتساب'),
+            onTap: () async {
+              Navigator.pop(sheet);
+              var ok = false;
+              try {
+                ok = await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}'),
+                    mode: LaunchMode.externalApplication);
+              } catch (_) {}
+              if (!ok) messenger.showSnackBar(const SnackBar(content: Text('تعذّر فتح واتساب')));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.copy, color: kPrimary),
+            title: const Text('نسخ التفاصيل'),
+            onTap: () {
+              Navigator.pop(sheet);
+              Clipboard.setData(ClipboardData(text: text));
+              messenger.showSnackBar(const SnackBar(content: Text('تم النسخ')));
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+}
