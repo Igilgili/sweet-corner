@@ -16,12 +16,13 @@ import 'events.dart';
 import 'bell.dart';
 import 'push.dart';
 import 'compat_globals.dart';
+export 'compat_globals.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
-const String kAppVersion = '1.0.0';
+const String kAppVersion = currentAppVersion;
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -510,6 +511,8 @@ Future<void> refreshData() async {
       if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
       if (k == 'latest_version') latestAppVersion.value = v.trim();
       if (k == 'apk_url') latestApkUrl.value = v.trim();
+      if (k == 'prep_days') prepDays.value = int.tryParse(v) ?? 2;
+      if (k == 'welcome_message') welcomeMessage.value = v.trim();
     }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
