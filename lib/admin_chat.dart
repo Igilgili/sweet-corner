@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -211,6 +212,14 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     });
   }
 
+  Future<String?> _myToken() async {
+    try {
+      return await FirebaseMessaging.instance.getToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _sendText() async {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty || _sending) return;
@@ -219,6 +228,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     try {
       await db.from('admin_chat').insert({
         'sender_name': _myName,
+        'sender_token': await _myToken(),
         'message': text,
         'msg_type': 'text',
       });
@@ -320,6 +330,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
 
       await db.from('admin_chat').insert({
         'sender_name': _myName,
+        'sender_token': await _myToken(),
         'message': msgType == 'image' ? 'صورة' : fileName,
         'msg_type': msgType,
         'media_url': publicUrl,

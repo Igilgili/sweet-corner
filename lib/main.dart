@@ -700,7 +700,9 @@ class SweetCornerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(scaffoldMessengerKey: pushMessengerKey, 
+    return MaterialApp(
+      scaffoldMessengerKey: pushMessengerKey,
+      navigatorKey: pushNavigatorKey,
       title: kStoreName,
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar'),

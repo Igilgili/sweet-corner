@@ -2,11 +2,16 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
+import 'admin_chat.dart';
 import 'main.dart';
+import 'support_chat.dart';
 import 'tracking.dart';
 
 // لعرض الإشعار أثناء فتح التطبيق
 final GlobalKey<ScaffoldMessengerState> pushMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+// لفتح الشاشة المناسبة عند الضغط على الإشعار
+final GlobalKey<NavigatorState> pushNavigatorKey = GlobalKey<NavigatorState>();
 
 // يتغير عند وصول إشعار ليتحدث الجرس
 final ValueNotifier<int> pushTick = ValueNotifier<int>(0);
@@ -33,6 +38,10 @@ Future<void> _init() => _ready ??= () async {
           pushMessengerKey.currentState?.showSnackBar(
             SnackBar(content: Text('${n.title ?? ''}\n${n.body ?? ''}')),
           );
+        });
+        FirebaseMessaging.onMessageOpenedApp.listen(_openFromPush);
+        fm.getInitialMessage().then((m) {
+          if (m != null) _openFromPush(m);
         });
         fm.onTokenRefresh.listen((_) {
           if (_isAdmin) registerAdminPush();
@@ -100,6 +109,29 @@ Future<void> linkSupport(String thread) async {
     final token = await FirebaseMessaging.instance.getToken();
     if (token == null) return;
     await db.rpc('support_register', params: {'p_thread': thread, 'p_token': token});
+  } catch (e) {
+    debugPrint('push: $e');
+  }
+}
+
+Future<void> _openFromPush(RemoteMessage m) async {
+  final type = m.data['type'];
+  Widget? page;
+  try {
+    if (type == 'support_customer') {
+      page = const SupportChatScreen();
+    } else if (type == 'admin_chat' || type == 'support_admin') {
+      // شاشات المدير لا تُفتح إلا لمدير مسجل دخوله
+      if (await db.rpc('is_admin') != true) return;
+      page = type == 'admin_chat' ? const AdminChatScreen() : const SupportInboxScreen();
+    }
+    if (page == null) return;
+    // انتظار جاهزية الواجهة عند فتح التطبيق من الإشعار
+    for (var i = 0; i < 20 && pushNavigatorKey.currentState == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    final target = page;
+    pushNavigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => target));
   } catch (e) {
     debugPrint('push: $e');
   }

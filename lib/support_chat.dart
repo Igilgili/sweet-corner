@@ -189,6 +189,9 @@ class _SupportChatState extends State<SupportChatScreen> {
         HapticFeedback.heavyImpact();
       }
       _first = false;
+      if (!_admin && list.any((m) => m['from_admin'] == true && m['read'] != true)) {
+        await db.rpc('support_read', params: {'p_thread': _thread});
+      }
       if (_admin && list.any((m) => m['from_admin'] != true && m['read'] != true)) {
         await db.from('support_messages').update({'read': true}).eq('thread', _thread!).eq('from_admin', false);
       }
@@ -271,6 +274,20 @@ class _SupportChatState extends State<SupportChatScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  void _viewImage(String url) => showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          insetPadding: const EdgeInsets.all(8),
+          child: Stack(
+            children: [
+              InteractiveViewer(child: Image.network(url, fit: BoxFit.contain)),
+              IconButton.filledTonal(
+                  onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close)),
+            ],
+          ),
+        ),
+      );
+
   void _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
   Widget _bubble(Map<String, dynamic> m) {
@@ -291,7 +308,7 @@ class _SupportChatState extends State<SupportChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (url != null && m['is_image'] == true)
-              GestureDetector(onTap: () => _open(url), child: Image.network(url, width: 220)),
+              GestureDetector(onTap: () => _viewImage(url), child: Image.network(url, width: 220)),
             if (url != null && m['is_image'] != true)
               TextButton.icon(
                 onPressed: () => _open(url),
@@ -300,8 +317,18 @@ class _SupportChatState extends State<SupportChatScreen> {
               ),
             if ('${m['body']}'.isNotEmpty) Text('${m['body']}', style: const TextStyle(color: kBrown)),
             if (d != null)
-              Text('${d.hour}:${d.minute.toString().padLeft(2, '0')}',
-                  style: const TextStyle(fontSize: 10, color: Colors.grey)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${d.hour}:${d.minute.toString().padLeft(2, '0')}',
+                      style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                  if (mine) ...[
+                    const SizedBox(width: 4),
+                    Icon(m['read'] == true ? Icons.done_all : Icons.done,
+                        size: 14, color: m['read'] == true ? Colors.blue : Colors.grey),
+                  ],
+                ],
+              ),
           ],
         ),
       ),
@@ -323,6 +350,26 @@ class _SupportChatState extends State<SupportChatScreen> {
               itemBuilder: (_, i) => _bubble(_msgs[i]),
             ),
           ),
+          if (_admin)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  for (final q in const [
+                    'أهلًا بك، كيف نساعدك؟',
+                    'طلبك قيد التحضير',
+                    'طلبك جاهز',
+                    'من فضلك أرسل رقم هاتفك',
+                    'شكرًا لك',
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ActionChip(label: Text(q), onPressed: () => _text.text = q),
+                    ),
+                ],
+              ),
+            ),
           SafeArea(
             child: Row(
               children: [
