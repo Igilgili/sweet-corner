@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,18 +14,16 @@ import 'extras.dart';
 import 'live.dart';
 import 'reviews.dart';
 import 'tracking.dart';
-import 'bakery_calculator.dart';
 import 'events.dart';
 import 'bell.dart';
 import 'push.dart';
-import 'compat_globals.dart';
-export 'compat_globals.dart';
+import 'support_chat.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
-const String kAppVersion = currentAppVersion;
+String currentAppVersion = '1.2.1';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -309,6 +310,8 @@ final Cart cart = Cart();
 // ============================================================
 bool cloudReady = false;
 final ValueNotifier<int> deliveryFee = ValueNotifier<int>(0);
+final ValueNotifier<String> welcomeMessage = ValueNotifier<String>(kWelcomeMessage);
+final ValueNotifier<int> prepDays = ValueNotifier<int>(1); // مهلة التحضير بالأيام
 final ValueNotifier<bool> storeIsOpen = ValueNotifier<bool>(true);
 final ValueNotifier<int> minDeliveryAmount = ValueNotifier<int>(0);
 final ValueNotifier<String> latestAppVersion = ValueNotifier<String>('');
@@ -511,8 +514,8 @@ Future<void> refreshData() async {
       if (k == 'min_delivery_amount') minDeliveryAmount.value = int.tryParse(v) ?? 0;
       if (k == 'latest_version') latestAppVersion.value = v.trim();
       if (k == 'apk_url') latestApkUrl.value = v.trim();
-      if (k == 'prep_days') prepDays.value = int.tryParse(v) ?? 2;
       if (k == 'welcome_message') welcomeMessage.value = v.trim();
+      if (k == 'prep_days') prepDays.value = int.tryParse(v) ?? 1;
     }
   } catch (_) {
     // نبقي على آخر بيانات محمّلة (أو التجريبية) إذا فشل الاتصال
@@ -711,6 +714,18 @@ class SweetCornerApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: kPrimary),
         scaffoldBackgroundColor: kCream,
+        chipTheme: ChipThemeData(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+          side: const BorderSide(color: Color(0x22000000)),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          indicatorColor: kPrimarySoft,
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: kCream,
           surfaceTintColor: Colors.transparent,
@@ -736,13 +751,17 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي', 'حاسبة المحل'];
+  static const List<String> _titles = [kStoreName, 'المنتجات', 'سلة المشتريات', 'طلباتي'];
 
   @override
   void initState() {
     super.initState();
     tabIndex.addListener(_onTabChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateChecker.listen(context);
+    });
   }
+
 
   @override
   void dispose() {
@@ -754,7 +773,14 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      // زر الرجوع يعيد إلى الرئيسية قبل الخروج من التطبيق
+      canPop: tabIndex.value == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) tabIndex.value = 0;
+      },
+      child: Scaffold(
+      drawer: const _AppDrawer(),
       appBar: AppBar(
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -774,14 +800,20 @@ class _MainShellState extends State<MainShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: tabIndex.value,
-        children: const [
-          HomeScreen(),
-          ProductsScreen(),
-          CartScreen(),
-          MyOrdersScreen(),
-          BakeryCalculatorScreen(),
+      body: Column(
+        children: [
+          Expanded(
+            child: IndexedStack(
+              index: tabIndex.value,
+              children: const [
+                HomeScreen(),
+                ProductsScreen(),
+                CartScreen(),
+                MyOrdersScreen(),
+              ],
+            ),
+          ),
+          if (tabIndex.value < 2) const _CartBar(),
         ],
       ),
       bottomNavigationBar: ListenableBuilder(
@@ -820,21 +852,292 @@ class _MainShellState extends State<MainShell> {
               selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
               label: 'طلباتي',
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.calculate_outlined),
-              selectedIcon: Icon(Icons.calculate, color: kPrimary),
-              label: 'الحاسبة',
-            ),
           ],
         ),
       ),
-    );
+    ));
   }
 }
 
 // ============================================================
 //  عناصر مشتركة
 // ============================================================
+// النص الافتراضي، ويمكن تغييره من لوحة الإدارة
+const String kWelcomeMessage = '🎉 أهلًا بكم في ركن الحلويات، نتمنى لكم تسوقًا ممتعًا 🍰';
+
+/// شريط ترحيب متحرك
+class _WelcomeTicker extends StatefulWidget {
+  final String text;
+  const _WelcomeTicker(this.text);
+
+  @override
+  State<_WelcomeTicker> createState() => _WelcomeTickerState();
+}
+
+class _WelcomeTickerState extends State<_WelcomeTicker>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 10),
+  )..repeat();
+
+  late final Animation<Offset> _slide = TweenSequence<Offset>([
+    TweenSequenceItem(tween: Tween(begin: const Offset(-1, 0), end: Offset.zero), weight: 15),
+    TweenSequenceItem(tween: ConstantTween(Offset.zero), weight: 70),
+    TweenSequenceItem(tween: Tween(begin: Offset.zero, end: const Offset(1, 0)), weight: 15),
+  ]).animate(_controller);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 40,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        color: kPrimarySoft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: SlideTransition(
+        position: _slide,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              widget.text,
+              style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// أيقونات مواقع التواصل أسفل الصفحة الرئيسية
+class _SocialLinks extends StatelessWidget {
+  const _SocialLinks();
+
+  static const _links = [
+    ('فيسبوك', Icons.facebook, Color(0xFF1877F2), 'https://www.facebook.com/share/1Kj1KJjShX/'),
+    ('تيك توك', Icons.music_note, Color(0xFF000000),
+        'https://www.tiktok.com/@gateaux.jijel?_r=1&_t=ZP-9CdYZhXYhfa'),
+    ('إنستغرام', Icons.camera_alt, Color(0xFFC13584), 'https://www.instagram.com/lhlwyt79/'),
+  ];
+
+  Future<void> _open(BuildContext context, String url) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(content: Text('تعذّر فتح الرابط')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const _SectionTitle('تابعنا'),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final (name, icon, color, url) in _links)
+              Column(
+                children: [
+                  IconButton.filled(
+                    tooltip: name,
+                    style: IconButton.styleFrom(
+                      backgroundColor: color,
+                      foregroundColor: Colors.white,
+                    ),
+                    iconSize: 28,
+                    icon: Icon(icon),
+                    onPressed: () => _open(context, url),
+                  ),
+                  Text(name, style: const TextStyle(fontSize: 12, color: kMuted)),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// بطاقة اختصار في الصفحة الرئيسية
+class _HomeAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Widget Function() screen;
+  const _HomeAction(this.icon, this.label, this.screen);
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen())),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+            child: Column(
+              children: [
+                Icon(icon, color: kPrimary, size: 28),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600, color: kBrown),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// شريط سريع للسلة أسفل الرئيسية والمنتجات
+class _CartBar extends StatelessWidget {
+  const _CartBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        if (cart.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () => tabIndex.value = 2,
+            child: Row(
+              children: [
+                const Icon(Icons.shopping_bag_outlined),
+                const SizedBox(width: 8),
+                Expanded(child: Text('عرض السلة (${cart.count})')),
+                Text(dzd(cart.total), style: const TextStyle(fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// القائمة الجانبية
+class _AppDrawer extends StatelessWidget {
+  const _AppDrawer();
+
+  @override
+  Widget build(BuildContext context) {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    Widget tab(IconData icon, String title, int index) => ListTile(
+          leading: Icon(icon, color: kPrimary),
+          title: Text(title),
+          selected: tabIndex.value == index,
+          onTap: () {
+            navigator.pop();
+            tabIndex.value = index;
+          },
+        );
+
+    Widget page(IconData icon, String title, Widget Function() screen) => ListTile(
+          leading: Icon(icon, color: kPrimary),
+          title: Text(title),
+          onTap: () {
+            navigator.pop();
+            navigator.push(MaterialPageRoute(builder: (_) => screen()));
+          },
+        );
+
+    return Drawer(
+      backgroundColor: kCream,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DrawerHeader(
+            decoration: const BoxDecoration(color: kPrimarySoft),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ClipOval(
+                  child: Image.asset(
+                    'assets/images/logo.png',
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Text('🍰', style: TextStyle(fontSize: 56)),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  kStoreName,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown),
+                ),
+              ],
+            ),
+          ),
+          tab(Icons.home_outlined, 'الرئيسية', 0),
+          tab(Icons.cake_outlined, 'المنتجات', 1),
+          tab(Icons.shopping_cart_outlined, 'السلة', 2),
+          tab(Icons.receipt_long_outlined, 'طلباتي', 3),
+          const Divider(),
+          page(Icons.celebration_outlined, 'طلبية مناسبة', () => const EventOrderScreen()),
+          page(Icons.calculate_outlined, 'حاسبة المناسبات', () => const EventCalculatorScreen()),
+          page(Icons.inventory_2_outlined, 'علبة مشكلة', () => const BoxMixScreen()),
+          page(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
+          page(Icons.forum_outlined, 'دردشة مع الإدارة', () => const SupportChatScreen()),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.chat, color: kWhatsApp),
+            title: const Text('تواصل عبر واتساب'),
+            onTap: () {
+              navigator.pop();
+              openWhatsApp(messenger, 'السلام عليكم، لدي استفسار');
+            },
+          ),
+          ValueListenableBuilder<String>(
+            valueListenable: latestApkUrl,
+            builder: (context, url, _) => url.isEmpty
+                ? const SizedBox.shrink()
+                : ListTile(
+                    leading: const Icon(Icons.share_outlined, color: kPrimary),
+                    title: const Text('شارك التطبيق'),
+                    onTap: () {
+                      navigator.pop();
+                      Share.share('حمّل تطبيق $kStoreName:\n$url');
+                    },
+                  ),
+          ),
+          const SizedBox(height: 12),
+          const _SocialLinks(),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
   final String text;
   const _SectionTitle(this.text);
@@ -900,32 +1203,33 @@ class ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 1,
+      elevation: 2,
+      shadowColor: Colors.black26,
       color: Colors.white,
       surfaceTintColor: Colors.transparent,
       margin: const EdgeInsets.all(4),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: InkWell(
+        onLongPress: () => showProductShare(context, product),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => ProductDetailScreen(product: product)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // الصورة تملأ أعلى البطاقة كاملًا
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ProductVisual(product: product, radius: 14),
-                    FavHeart(product: product),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProductVisual(product: product, radius: 0),
+                  FavHeart(product: product),
                     if (!product.inStock)
                       Container(
                         decoration: BoxDecoration(
                           color: const Color(0xB3FFFFFF),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.zero,
                         ),
                         alignment: Alignment.center,
                         child: Container(
@@ -944,22 +1248,26 @@ class ProductCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                  ],
-                ),
+                ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Text(
                 product.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kBrown),
               ),
             ),
+            if (product.unit.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(product.unit, style: const TextStyle(fontSize: 12, color: kMuted)),
+              ),
             RatingBadge(productId: product.id),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -968,35 +1276,65 @@ class ProductCard extends StatelessWidget {
                       alignment: AlignmentDirectional.centerStart,
                       child: Text(
                         dzd(product.price),
-                        style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                            fontSize: 17, color: kPrimary, fontWeight: FontWeight.w800),
                       ),
                     ),
                   ),
-                  IconButton.filled(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    tooltip: 'أضف إلى السلة',
-                    icon: const Icon(Icons.add_shopping_cart),
-                    onPressed: !product.inStock
-                        ? null
-                        : () {
-                      cart.add(product);
-                      final messenger = ScaffoldMessenger.of(context);
-                      messenger.clearSnackBars();
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text('تمت إضافة ${product.name} إلى السلة'),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                  ),
+                  const SizedBox(width: 4),
+                  _CardQuantity(product: product),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// زر الإضافة، ويتحول إلى عداد بعد إضافة المنتج
+class _CardQuantity extends StatelessWidget {
+  final Product product;
+  const _CardQuantity({required this.product});
+
+  Widget _round(IconData icon, String tip, VoidCallback? onTap) {
+    return IconButton.filled(
+      tooltip: tip,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      icon: Icon(icon),
+      onPressed: onTap,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: cart,
+      builder: (context, _) {
+        var qty = 0;
+        for (final l in cart.lines) {
+          if (l.product.id == product.id) qty = l.qty;
+        }
+        final add = product.inStock ? () => cart.add(product) : null;
+        if (qty == 0) return _round(Icons.add_shopping_cart, 'أضف إلى السلة', add);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _round(Icons.remove, 'إنقاص', () => cart.decrease(product)),
+            SizedBox(
+              width: 26,
+              child: Text('$qty',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            _round(Icons.add, 'زيادة', add),
+          ],
+        );
+      },
     );
   }
 }
@@ -1042,6 +1380,16 @@ class HomeScreen extends StatelessWidget {
               ),
             );
           },
+        ),
+        // الرسالة الفارغة تخفي الشريط
+        ValueListenableBuilder<String>(
+          valueListenable: welcomeMessage,
+          builder: (context, text, _) => text.isEmpty
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _WelcomeTicker(text),
+                ),
         ),
         // البانر (من لوحة الإدارة، أو الافتراضي)
         const _HeroBanners(),
@@ -1090,42 +1438,19 @@ class HomeScreen extends StatelessWidget {
             },
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 14),
 
         const FavoritesSection(),
-        const SizedBox(height: 12),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.calculate_outlined, color: kPrimary),
-                label: const Text('حاسبة المناسبات'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const EventCalculatorScreen()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.inventory_2_outlined, color: kPrimary),
-                label: const Text('علبة مشكلة'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const BoxMixScreen()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ActionChip(
-                avatar: const Icon(Icons.auto_awesome, color: kPrimary),
-                label: const Text('المساعد الذكي'),
-                backgroundColor: Colors.white,
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SweetAssistantScreen()),
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            _HomeAction(Icons.calculate_outlined, 'حاسبة المناسبات',
+                () => const EventCalculatorScreen()),
+            const SizedBox(width: 8),
+            _HomeAction(Icons.inventory_2_outlined, 'علبة مشكلة', () => const BoxMixScreen()),
+            const SizedBox(width: 8),
+            _HomeAction(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
+          ],
         ),
         const SizedBox(height: 14),
         const _OffersSection(),
@@ -1134,7 +1459,7 @@ class HomeScreen extends StatelessWidget {
         const _SectionTitle('منتجات مميزة'),
         const SizedBox(height: 8),
         SizedBox(
-          height: 230,
+          height: 250,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -1180,6 +1505,8 @@ class HomeScreen extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 22),
+        const _SocialLinks(),
       ],
     )));
   }
@@ -1188,6 +1515,14 @@ class HomeScreen extends StatelessWidget {
 // ============================================================
 //  شاشة المنتجات
 // ============================================================
+/// يوحّد الحروف العربية المتشابهة حتى يكون البحث أسهل
+String _normalize(String text) => text
+    .toLowerCase()
+    .replaceAll(RegExp('[\u064B-\u0652\u0640]'), '')
+    .replaceAll(RegExp('[أإآ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي');
+
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
 
@@ -1198,11 +1533,37 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  String _sort = 'default';
+  Map<int, double> _scores = {};
 
   @override
   void initState() {
     super.initState();
     categoriesNotifier.addListener(_onCategories);
+  }
+
+  /// ترتيب يراعي متوسط التقييم وعدد المقيّمين معًا
+  Future<void> _loadScores() async {
+    try {
+      final rows = await db.from('reviews').select('product_id,rating').eq('is_visible', true);
+      final sum = <int, double>{};
+      final count = <int, int>{};
+      for (final r in rows) {
+        final id = (r['product_id'] as num).toInt();
+        sum[id] = (sum[id] ?? 0) + (r['rating'] as num).toDouble();
+        count[id] = (count[id] ?? 0) + 1;
+      }
+      if (!mounted) return;
+      setState(() {
+        _scores = {for (final id in sum.keys) id: (sum[id]! + 9) / (count[id]! + 3)};
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر تحميل التقييمات')),
+        );
+      }
+    }
   }
 
   void _onCategories() {
@@ -1273,6 +1634,34 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _sort,
+                isExpanded: true,
+                borderRadius: BorderRadius.circular(14),
+                icon: const Icon(Icons.sort, color: kPrimary),
+                items: const [
+                  DropdownMenuItem(value: 'default', child: Text('الترتيب الافتراضي')),
+                  DropdownMenuItem(value: 'best', child: Text('⭐ أفضل الحلويات')),
+                  DropdownMenuItem(value: 'cheap', child: Text('💰 السعر: من الأرخص')),
+                  DropdownMenuItem(value: 'expensive', child: Text('💎 السعر: من الأغلى')),
+                ],
+                onChanged: (v) {
+                  setState(() => _sort = v ?? 'default');
+                  if (_sort == 'best') _loadScores();
+                },
+              ),
+            ),
+          ),
+        ),
         Expanded(
           child: ListenableBuilder(
             listenable: Listenable.merge([categoryFilter, productsNotifier]),
@@ -1280,22 +1669,31 @@ class _ProductsScreenState extends State<ProductsScreen> {
               final selected = categoryFilter.value;
               final list = products.where((p) {
                 final okCategory = selected == 'الكل' || p.category == selected;
-                final okQuery = _query.isEmpty || p.name.contains(_query);
+                final okQuery = _query.isEmpty || _normalize(p.name).contains(_normalize(_query));
                 return okCategory && okQuery;
               }).toList();
+              if (_sort == 'cheap') list.sort((a, b) => a.price.compareTo(b.price));
+              if (_sort == 'expensive') list.sort((a, b) => b.price.compareTo(a.price));
+              if (_sort == 'best') {
+                list.sort((a, b) => (_scores[b.id] ?? 0).compareTo(_scores[a.id] ?? 0));
+              }
               if (list.isEmpty) {
                 return const Center(
                   child: Text('لا توجد منتجات مطابقة', style: TextStyle(color: kMuted)),
                 );
               }
-              return GridView.builder(
+              return RefreshIndicator(
+                onRefresh: refreshData,
+                child: GridView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 0.78,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 220,
+                  childAspectRatio: 0.70,
                 ),
                 itemCount: list.length,
                 itemBuilder: (_, i) => ProductCard(product: list[i]),
+              ),
               );
             },
           ),
@@ -1342,12 +1740,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Widget build(BuildContext context) {
     final p = widget.product;
     return Scaffold(
-      appBar: AppBar(title: Text(p.name)),
+      appBar: AppBar(
+        title: Text(p.name),
+        actions: [
+          IconButton(
+            tooltip: 'مشاركة',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => showProductShare(context, p),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           SizedBox(
-            height: 260,
+            height: p.images.isEmpty ? 200 : 300,
             child: p.images.length > 1
                 ? ProductGallery(product: p)
                 : ProductVisual(product: p, radius: 26, emojiSize: 110),
@@ -1402,6 +1809,23 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (products.any((o) => o.category == p.category && o.id != p.id)) ...[
+            const _SectionTitle('قد يعجبك أيضًا'),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 250,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final o in products
+                      .where((o) => o.category == p.category && o.id != p.id)
+                      .take(6))
+                    SizedBox(width: 165, child: ProductCard(product: o)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           ReviewsSection(product: p),
         ],
       ),
@@ -1540,7 +1964,7 @@ class CartScreen extends StatelessWidget {
                       MaterialPageRoute(builder: (_) => const CheckoutScreen()),
                     ),
                     icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('متابعة الطلب'),
+                    label: const Text('إتمام الطلب'),
                   ),
                 ],
               ),
@@ -1623,7 +2047,18 @@ class _CartLineTile extends StatelessWidget {
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'حذف',
-                  onPressed: () => cart.remove(p),
+                  onPressed: () {
+                    final qty = cart.lines.firstWhere((l) => l.product.id == p.id).qty;
+                    final messenger = ScaffoldMessenger.of(context);
+                    cart.remove(p);
+                    messenger.clearSnackBars();
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('حُذف ${p.name}'),
+                        action: SnackBarAction(label: 'تراجع', onPressed: () => cart.add(p, qty)),
+                      ),
+                    );
+                  },
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                 ),
                 Text(
@@ -1660,6 +2095,81 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   DateTime? _neededDate;
   int? _wilaya;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
+  bool _remembered = false; // بيانات الزبون محفوظة من طلب سابق
+  String? _mapLink; // موقع الزبون للتوصيل
+  bool _locating = false;
+
+  Future<void> _getLocation() async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger.showSnackBar(SnackBar(content: Text(text)));
+    setState(() => _locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        say('فعّل خدمة الموقع (GPS) ثم حاول من جديد');
+      } else {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          say('لم يُسمح للتطبيق بالوصول إلى الموقع');
+        } else {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 20),
+            ),
+          );
+          if (mounted) {
+            setState(() => _mapLink =
+                'https://maps.google.com/?q=${pos.latitude.toStringAsFixed(6)},${pos.longitude.toStringAsFixed(6)}');
+          }
+        }
+      }
+    } catch (_) {
+      say('تعذّر تحديد الموقع، حاول من جديد');
+    }
+    if (mounted) setState(() => _locating = false);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCustomer();
+  }
+
+  Future<void> _loadCustomer() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted || _name.text.isNotEmpty || _phone.text.isNotEmpty) return;
+      setState(() {
+        _name.text = p.getString('customer_name') ?? '';
+        _phone.text = p.getString('customer_phone') ?? '';
+        _address.text = p.getString('customer_address') ?? '';
+        _remembered = _name.text.isNotEmpty && _phone.text.isNotEmpty;
+        final w = p.getInt('customer_wilaya');
+        if (wilayasNotifier.value.any((x) => x.code == w)) {
+          _wilaya = w;
+          final c = p.getInt('customer_commune');
+          if (c == 0 || _communes.any((x) => x.id == c)) _commune = c;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveCustomer() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('customer_name', _name.text.trim());
+      await p.setString('customer_phone', _phone.text.trim());
+      if (_isDelivery) {
+        await p.setString('customer_address', _address.text.trim());
+        if (_wilaya != null) await p.setInt('customer_wilaya', _wilaya!);
+        if (_commune != null) await p.setInt('customer_commune', _commune!);
+      }
+    } catch (_) {}
+  }
 
   bool get _isDelivery => _method == DeliveryMethod.delivery;
   bool get _needsZone => wilayasNotifier.value.isNotEmpty;
@@ -1683,7 +2193,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final first = DateTime(now.year, now.month, now.day + 1);
+    final first = DateTime(now.year, now.month, now.day + prepDays.value);
     final d = await showDatePicker(
       context: context,
       initialDate: _neededDate == null || _neededDate!.isBefore(first) ? first : _neededDate!,
@@ -1727,6 +2237,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     final neededDate = _neededDate!;
+    try {
+      final full = await db.rpc('day_is_full',
+          params: {'d': neededDate.toIso8601String().substring(0, 10)});
+      if (!mounted) return;
+      if (full == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('هذا اليوم محجوز بالكامل، اختر تاريخًا آخر')),
+        );
+        return;
+      }
+    } catch (_) {
+      // لم يُنفّذ ملف SQL بعد أو لا يوجد اتصال: نتابع
+    }
+    if (!mounted) return;
+    final today = DateTime.now();
+    if (neededDate.isBefore(DateTime(today.year, today.month, today.day + prepDays.value))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('نحتاج ${prepDays.value} يوم على الأقل للتحضير، اختر تاريخًا آخر')),
+      );
+      return;
+    }
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final soldOut = cart.lines
@@ -1752,6 +2283,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       parts.add(address);
       fullAddress = parts.join('، ');
     }
+    if (_isDelivery && _mapLink != null) fullAddress = '$fullAddress\n📍 $_mapLink';
     final code = 'SC-${DateTime.now().millisecondsSinceEpoch % 1000000}';
 
     // قيم محلية تُستعمل فقط إن تعذّر الوصول إلى الخادم
@@ -1807,6 +2339,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted) setState(() => _sending = false);
       return;
     }
+    await _saveCustomer();
     cart.clear();
     discount.clear();
     nav.popUntil((route) => route.isFirst);
@@ -1833,6 +2366,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final lines = cart.lines;
     return Scaffold(
       appBar: AppBar(title: const Text('تأكيد الطلب')),
+      // زر الإرسال ثابت أسفل الشاشة مع الإجمالي
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: kWhatsApp,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: _sending ? null : _submit,
+            icon: _sending
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send),
+            label: Text(_sending
+                ? 'جارٍ الإرسال...'
+                : (_isDelivery && _needsZone && _wilaya == null)
+                    ? 'إرسال الطلب عبر واتساب'
+                    : 'إرسال عبر واتساب  •  ${dzd(payableSubtotal + _fee)}'),
+          ),
+        ),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -1859,6 +2418,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             const SizedBox(height: 22),
             const _SectionTitle('بياناتك'),
             const SizedBox(height: 10),
+            if (_remembered)
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 12),
+                child: ListTile(
+                  leading: const Icon(Icons.verified_user_outlined, color: kPrimary),
+                  title: Text(_name.text),
+                  subtitle: Text('\u200E${_phone.text}\u200E'),
+                  trailing: TextButton(
+                    onPressed: () => setState(() => _remembered = false),
+                    child: const Text('تعديل'),
+                  ),
+                ),
+              )
+            else ...[
             TextFormField(
               controller: _name,
               textInputAction: TextInputAction.next,
@@ -1871,13 +2446,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.next,
-              decoration: _dec('رقم الهاتف', Icons.phone_outlined),
+              decoration: _dec('رقم الهاتف', Icons.phone_outlined).copyWith(hintText: '06XXXXXXXX'),
               validator: (v) {
                 final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-                return digits.length < 9 ? 'أدخل رقم هاتف صحيح' : null;
+                return RegExp(r'^(0|213|00213)[567][0-9]{8}$').hasMatch(digits)
+                    ? null
+                    : 'أدخل رقم هاتف محمول صحيح، مثال: 0661234567';
               },
             ),
             const SizedBox(height: 12),
+            ],
             if (_method == DeliveryMethod.delivery) ...[
               if (_needsZone) ...[
                 DropdownButtonFormField<int>(
@@ -1920,6 +2498,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 decoration: _dec('عنوان التوصيل', Icons.location_on_outlined),
                 validator: (v) =>
                     (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل' : null,
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _locating ? null : _getLocation,
+                icon: Icon(_mapLink == null ? Icons.my_location : Icons.check_circle),
+                label: Text(_locating
+                    ? 'جارٍ تحديد الموقع...'
+                    : _mapLink == null
+                        ? '📍 أرسل موقعي (اختياري)'
+                        : 'تم تحديد موقعك، اضغط للتحديث'),
               ),
               const SizedBox(height: 12),
             ],
@@ -2005,17 +2593,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 22),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                backgroundColor: kWhatsApp,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: _sending ? null : _submit,
-              icon: const Icon(Icons.send),
-              label: const Text('إرسال الطلب عبر واتساب'),
             ),
           ],
         ),
@@ -2135,7 +2712,13 @@ class _OffersSection extends StatelessWidget {
                     _offerTitle(o),
                     style: const TextStyle(fontWeight: FontWeight.bold, color: kBrown),
                   ),
-                  subtitle: Text(_codeSubtitle(o)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_codeSubtitle(o)),
+                      _Countdown(end: DateTime.tryParse('${o['ends_at'] ?? ''}')),
+                    ],
+                  ),
                   trailing: OutlinedButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: '${o['code']}'));
@@ -2377,7 +2960,6 @@ class HeroBannerCard extends StatelessWidget {
               },
         child: Container(
           width: double.infinity,
-          height: 195,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(26),
             boxShadow: const [
@@ -2392,8 +2974,10 @@ class HeroBannerCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(26),
             child: Image.asset(
               'assets/images/banner.jpg',
-              fit: BoxFit.cover,
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
               errorBuilder: (_, __, ___) => Container(
+                height: 195,
                 color: kPrimary,
                 alignment: Alignment.center,
                 child: const Text(
@@ -2541,4 +3125,114 @@ class HeroBannerCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// عدّ تنازلي حتى نهاية العرض
+class _Countdown extends StatefulWidget {
+  final DateTime? end;
+  const _Countdown({required this.end});
+
+  @override
+  State<_Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<_Countdown> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.end != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final end = widget.end;
+    if (end == null) return const SizedBox.shrink();
+    final left = end.difference(DateTime.now());
+    String two(int n) => n.toString().padLeft(2, '0');
+    final clock =
+        '\u200E${two(left.inHours % 24)}:${two(left.inMinutes % 60)}:${two(left.inSeconds % 60)}\u200E';
+    return Text(
+      left.isNegative
+          ? 'انتهى العرض'
+          : '⏳ ينتهي خلال ${left.inDays > 0 ? '${left.inDays} يوم و ' : ''}$clock',
+      style: const TextStyle(color: kPrimary, fontWeight: FontWeight.bold),
+    );
+  }
+}
+
+/// خيارات مشاركة المنتج
+void showProductShare(BuildContext context, Product p) {
+  final link = latestApkUrl.value;
+  final text = '${p.emoji} ${p.name}\n${dzd(p.price)} ${p.unit}\nمن $kStoreName'
+      '${link.isEmpty ? '' : '\nحمّل التطبيق: $link'}';
+  final messenger = ScaffoldMessenger.of(context);
+
+  Future<void> shareWithImage() async {
+    if (p.images.isNotEmpty) {
+      try {
+        final path = Uri.parse(p.images.first).pathSegments.last;
+        final bytes = await db.storage.from('product-images').download(path);
+        final ext = path.split('.').last.toLowerCase();
+        final type = ext == 'png'
+            ? 'image/png'
+            : ext == 'webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+        await Share.shareXFiles([XFile.fromData(bytes, mimeType: type, name: path)], text: text);
+        return;
+      } catch (_) {}
+    }
+    await Share.share(text);
+  }
+
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.image_outlined, color: kPrimary),
+            title: const Text('مشاركة مع الصورة'),
+            onTap: () {
+              Navigator.pop(sheet);
+              shareWithImage();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat, color: kWhatsApp),
+            title: const Text('إرسال عبر واتساب'),
+            onTap: () async {
+              Navigator.pop(sheet);
+              var ok = false;
+              try {
+                ok = await launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}'),
+                    mode: LaunchMode.externalApplication);
+              } catch (_) {}
+              if (!ok) messenger.showSnackBar(const SnackBar(content: Text('تعذّر فتح واتساب')));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.copy, color: kPrimary),
+            title: const Text('نسخ التفاصيل'),
+            onTap: () {
+              Navigator.pop(sheet);
+              Clipboard.setData(ClipboardData(text: text));
+              messenger.showSnackBar(const SnackBar(content: Text('تم النسخ')));
+            },
+          ),
+        ],
+      ),
+    ),
+  );
 }
