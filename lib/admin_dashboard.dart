@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
+import 'admin_chat.dart';
 import 'baker_calculator.dart';
 import 'extras.dart';
 import 'main.dart';
+import 'push.dart';
+import 'support_chat.dart';
 
 // ============================================================
 //  لوحة الإدارة المطوّرة:
@@ -152,6 +155,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   List<Map<String, dynamic>> _urgent = [];
   bool _loading = true;
   int _lastNew = -1;
+  int _support = 0;
   Timer? _timer;
   bool _busy = false;
 
@@ -159,18 +163,28 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   void initState() {
     super.initState();
     _load();
+    AdminChatNotifier.startListening(pushMessengerKey);
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _load());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    AdminChatNotifier.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     if (_busy) return;
     _busy = true;
+    supportUnread().then((n) {
+      if (!mounted) return;
+      if (n > _support) {
+        _alertNewOrder();
+        _toast(context, '💬 لديك رسالة من زبون');
+      }
+      setState(() => _support = n);
+    }).catchError((_) {});
     try {
       final rows = await db
           .from('orders')
@@ -591,6 +605,23 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
                   ),
                 ],
               ),
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: AdminChatNotifier.unreadCount,
+              builder: (context, unread, _) => _tile(
+                Icons.forum_outlined,
+                'دردشة المدراء',
+                'رسائل وصور وملفات بين المدراء',
+                () => const AdminChatScreen(),
+                badge: unread,
+              ),
+            ),
+            _tile(
+              Icons.support_agent,
+              'رسائل الزبائن',
+              'الرد على استفسارات الزبائن',
+              () => const SupportInboxScreen(),
+              badge: _support,
             ),
             _tile(
               Icons.cake_outlined,
