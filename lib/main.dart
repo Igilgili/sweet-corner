@@ -15,6 +15,7 @@ import 'bakery_calculator.dart';
 import 'events.dart';
 import 'bell.dart';
 import 'push.dart';
+import 'compat_globals.dart';
 
 // ============================================================
 //  الإعدادات: عدّل هذه القيم فقط
