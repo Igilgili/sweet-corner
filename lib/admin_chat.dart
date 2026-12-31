@@ -1,25 +1,20 @@
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 
-// ============================================================
-// lib/admin_chat.dart — دردشة المدراء الاحترافية
-// - رسائل فورية (Supabase Realtime)
-// - إرسال صور (كاميرا / معرض) وملفات (PDF, Excel, Word...)
-// - عدّاد رسائل غير مقروءة على أيقونة الجرس (AdminChatNotifier)
-// - تنبيه صوتي + اهتزاز + شريط تنبيه فوري في الواجهة
-// ============================================================
-
 const String kAdminChatBucket = 'admin_chat_media';
+const int _kMaxUploadBytes = 25 * 1024 * 1024;
+const String _kSenderNameKey = 'admin_chat_sender_name';
 
-/// مدير حالة الإشعارات الفورية لدردشة المدراء (مربوط بأيقونة الجرس في الواجهة)
 class AdminChatNotifier {
   AdminChatNotifier._();
 
@@ -28,9 +23,10 @@ class AdminChatNotifier {
   static bool isChatOpen = false;
   static RealtimeChannel? _channel;
   static int? _lastSeenId;
+  static GlobalKey<ScaffoldMessengerState>? _messengerKey;
 
-  /// شغّل المراقبة الفورية مرة واحدة عند فتح التطبيق أو لوحة التحكم
   static void startListening(GlobalKey<ScaffoldMessengerState>? messengerKey) {
+    if (messengerKey != null) _messengerKey = messengerKey;
     if (_started) return;
     _started = true;
 
@@ -58,14 +54,15 @@ class AdminChatNotifier {
                     ? 'أرسل ملفاً: ${row['file_name'] ?? ''}'
                     : '${row['message'] ?? ''}';
 
-            messengerKey?.currentState?.showSnackBar(
+            _messengerKey?.currentState?.showSnackBar(
               SnackBar(
                 behavior: SnackBarBehavior.floating,
                 backgroundColor: kBrown,
                 duration: const Duration(seconds: 4),
                 content: Row(
                   children: [
-                    const Icon(Icons.notifications_active, color: Colors.amber, size: 20),
+                    const Icon(Icons.notifications_active,
+                        color: Colors.amber, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -95,7 +92,6 @@ class AdminChatNotifier {
   }
 }
 
-/// أيقونة جرس جاهزة مع شارة حمراء لعدد الرسائل غير المقروءة
 class AdminChatBellButton extends StatelessWidget {
   final String adminName;
   const AdminChatBellButton({super.key, this.adminName = 'مدير'});
@@ -125,7 +121,8 @@ class AdminChatBellButton extends StatelessWidget {
                 top: 8,
                 right: 8,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
                     color: Colors.red,
                     borderRadius: BorderRadius.circular(10),
@@ -168,6 +165,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
   bool _sending = false;
   bool _uploading = false;
   late String _myName;
+  int _lastCount = 0;
 
   @override
   void initState() {
@@ -175,10 +173,21 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     AdminChatNotifier.isChatOpen = true;
     AdminChatNotifier.markAllRead();
     _myName = widget.adminName.trim().isEmpty ? 'مدير' : widget.adminName.trim();
+    _loadSavedName();
     _stream = db
         .from('admin_chat')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: true);
+  }
+
+  Future<void> _loadSavedName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_kSenderNameKey)?.trim();
+      if (saved != null && saved.isNotEmpty && mounted) {
+        setState(() => _myName = saved);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -189,15 +198,16 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool force = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
+      if (!_scrollCtrl.hasClients) return;
+      final pos = _scrollCtrl.position;
+      if (!force && pos.pixels < pos.maxScrollExtent - 120) return;
+      _scrollCtrl.animateTo(
+        pos.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -213,7 +223,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
         'msg_type': 'text',
       });
       _msgCtrl.clear();
-      _scrollToBottom();
+      _scrollToBottom(force: true);
     } catch (_) {
       _showErr('تعذّر إرسال الرسالة. تحقق من اتصال الإنترنت أو جدول admin_chat.');
     } finally {
@@ -223,17 +233,38 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
 
   Future<void> _pickAndSendImage(ImageSource source) async {
     try {
-      final picked = await _imagePicker.pickImage(source: source, imageQuality: 75);
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 75,
+        maxWidth: 1600,
+      );
       if (picked == null) return;
+
       final bytes = await picked.readAsBytes();
-      final ext = picked.name.contains('.') ? picked.name.split('.').last : 'jpg';
+      if (bytes.length > _kMaxUploadBytes) {
+        _showErr('حجم الصورة كبير جداً (الحد الأقصى 25 ميجابايت).');
+        return;
+      }
+
+      final rawExt = picked.name.contains('.')
+          ? picked.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final ext = rawExt == 'jpeg' ? 'jpg' : rawExt;
+      final contentType = switch (ext) {
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        'heic' => 'image/heic',
+        _ => 'image/jpeg',
+      };
       final path = 'images/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
       await _uploadAndInsert(
         bytes: bytes,
         storagePath: path,
         fileName: picked.name,
         msgType: 'image',
-        contentType: 'image/$ext',
+        contentType: contentType,
       );
     } catch (_) {
       _showErr('تعذّر إرسال الصورة.');
@@ -248,6 +279,10 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
       final bytes = file.bytes;
       if (bytes == null) {
         _showErr('تعذّر قراءة الملف.');
+        return;
+      }
+      if (bytes.length > _kMaxUploadBytes) {
+        _showErr('حجم الملف كبير جداً (الحد الأقصى 25 ميجابايت).');
         return;
       }
       final safeName = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
@@ -280,7 +315,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
               contentType: contentType,
             ),
           );
-      final publicUrl = db.storage.from(kAdminChatBucket).getPublicUrl(storagePath);
+      final publicUrl =
+          db.storage.from(kAdminChatBucket).getPublicUrl(storagePath);
 
       await db.from('admin_chat').insert({
         'sender_name': _myName,
@@ -289,9 +325,10 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
         'media_url': publicUrl,
         'file_name': fileName,
       });
-      _scrollToBottom();
+      _scrollToBottom(force: true);
     } catch (_) {
-      _showErr('تعذّر رفع المرفق. تأكد من إنشاء bucket ($kAdminChatBucket) في Supabase Storage.');
+      _showErr(
+          'تعذّر رفع المرفق. تأكد من إنشاء bucket ($kAdminChatBucket) في Supabase Storage.');
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -321,7 +358,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library_outlined, color: kPrimary),
+              leading:
+                  const Icon(Icons.photo_library_outlined, color: kPrimary),
               title: const Text('اختيار صورة من المعرض'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -364,7 +402,9 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
             child: const Text('حفظ'),
@@ -374,14 +414,23 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     );
     if (res != null && res.isNotEmpty && mounted) {
       setState(() => _myName = res);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kSenderNameKey, res);
+      } catch (_) {}
     }
   }
 
   Future<void> _openUrl(String url) async {
     final uri = Uri.tryParse(url);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
+    if (uri == null) {
+      _showErr('رابط غير صالح.');
+      return;
+    }
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok) _showErr('تعذّر فتح الرابط.');
+    } catch (_) {
       _showErr('تعذّر فتح الرابط.');
     }
   }
@@ -392,8 +441,41 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
       builder: (ctx) => Dialog(
         backgroundColor: Colors.black,
         insetPadding: const EdgeInsets.all(12),
-        child: InteractiveViewer(
-          child: Image.network(url, fit: BoxFit.contain),
+        child: SizedBox(
+          width: MediaQuery.of(context).size.width,
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: CachedNetworkImage(
+                    imageUrl: url,
+                    fit: BoxFit.contain,
+                    placeholder: (_, __) =>
+                        const Center(child: CircularProgressIndicator()),
+                    errorWidget: (_, __, ___) => const Center(
+                      child: Icon(Icons.broken_image,
+                          color: Colors.white, size: 48),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Material(
+                  color: Colors.black54,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -403,9 +485,17 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     if (iso == null || iso.isEmpty) return '';
     try {
       final dt = DateTime.parse(iso).toLocal();
+      final now = DateTime.now();
       final h = dt.hour.toString().padLeft(2, '0');
       final m = dt.minute.toString().padLeft(2, '0');
-      return '$h:$m';
+      if (dt.year == now.year &&
+          dt.month == now.month &&
+          dt.day == now.day) {
+        return '$h:$m';
+      }
+      final d = dt.day.toString().padLeft(2, '0');
+      final mo = dt.month.toString().padLeft(2, '0');
+      return '$d/$mo $h:$m';
     } catch (_) {
       return '';
     }
@@ -426,8 +516,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
       ),
       body: Column(
         children: [
-          if (_uploading)
-            const LinearProgressIndicator(minHeight: 3),
+          if (_uploading) const LinearProgressIndicator(minHeight: 3),
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: _stream,
@@ -458,7 +547,10 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                   );
                 }
 
-                _scrollToBottom();
+                if (msgs.length != _lastCount) {
+                  _lastCount = msgs.length;
+                  _scrollToBottom();
+                }
 
                 return ListView.builder(
                   controller: _scrollCtrl,
@@ -476,7 +568,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                     final isMe = sender == _myName;
 
                     return Align(
-                      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      alignment:
+                          isMe ? Alignment.centerRight : Alignment.centerLeft,
                       child: GestureDetector(
                         onLongPress: id == null
                             ? null
@@ -487,12 +580,15 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                     title: const Text('حذف الرسالة؟'),
                                     actions: [
                                       TextButton(
-                                        onPressed: () => Navigator.of(ctx).pop(false),
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(false),
                                         child: const Text('إلغاء'),
                                       ),
                                       FilledButton(
-                                        style: FilledButton.styleFrom(backgroundColor: Colors.red),
-                                        onPressed: () => Navigator.of(ctx).pop(true),
+                                        style: FilledButton.styleFrom(
+                                            backgroundColor: Colors.red),
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(true),
                                         child: const Text('حذف'),
                                       ),
                                     ],
@@ -502,15 +598,19 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                               },
                         child: Container(
                           margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
                           constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.78,
+                            maxWidth:
+                                MediaQuery.of(context).size.width * 0.78,
                           ),
                           decoration: BoxDecoration(
                             color: isMe ? kPrimarySoft : Colors.white,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: isMe ? kPrimary.withOpacity(0.25) : Colors.black12,
+                              color: isMe
+                                  ? kPrimary.withAlpha(64)
+                                  : Colors.black12,
                             ),
                           ),
                           child: Column(
@@ -529,7 +629,9 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                   ),
                                   if (time.isNotEmpty) ...[
                                     const SizedBox(width: 8),
-                                    Text(time, style: const TextStyle(fontSize: 10, color: kMuted)),
+                                    Text(time,
+                                        style: const TextStyle(
+                                            fontSize: 10, color: kMuted)),
                                   ],
                                 ],
                               ),
@@ -539,15 +641,31 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                   onTap: () => _previewImage(mediaUrl),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(10),
-                                    child: Image.network(
-                                      mediaUrl,
+                                    child: CachedNetworkImage(
+                                      imageUrl: mediaUrl,
                                       width: 220,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Text('تعذّر تحميل الصورة'),
+                                      placeholder: (_, __) => const SizedBox(
+                                        width: 220,
+                                        height: 140,
+                                        child: Center(
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        ),
+                                      ),
+                                      errorWidget: (_, __, ___) =>
+                                          const SizedBox(
+                                        width: 220,
+                                        height: 100,
+                                        child: Center(
+                                            child:
+                                                Text('تعذّر تحميل الصورة')),
+                                      ),
                                     ),
                                   ),
                                 )
-                              else if (msgType == 'file' && mediaUrl.isNotEmpty)
+                              else if (msgType == 'file' &&
+                                  mediaUrl.isNotEmpty)
                                 InkWell(
                                   onTap: () => _openUrl(mediaUrl),
                                   child: Container(
@@ -559,7 +677,9 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(Icons.insert_drive_file_outlined, color: kPrimary),
+                                        const Icon(
+                                            Icons.insert_drive_file_outlined,
+                                            color: kPrimary),
                                         const SizedBox(width: 8),
                                         Flexible(
                                           child: Text(
@@ -567,7 +687,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                             style: const TextStyle(
                                               fontSize: 13,
                                               color: kBrown,
-                                              decoration: TextDecoration.underline,
+                                              decoration:
+                                                  TextDecoration.underline,
                                             ),
                                           ),
                                         ),
@@ -576,7 +697,9 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                   ),
                                 )
                               else
-                                Text(text, style: const TextStyle(fontSize: 14, color: kBrown)),
+                                Text(text,
+                                    style: const TextStyle(
+                                        fontSize: 14, color: kBrown)),
                             ],
                           ),
                         ),
@@ -612,7 +735,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide.none,
                         ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
                       ),
                     ),
                   ),
@@ -625,9 +749,11 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.send, color: Colors.white, size: 20),
+                          : const Icon(Icons.send,
+                              color: Colors.white, size: 20),
                     ),
                   ),
                 ],
