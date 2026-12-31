@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'main.dart';
-import 'purchases_page.dart';
-import 'raw_material_picker.dart';
 
 // ============================================================
-// baker_calculator.dart — حاسبة ركن الحلويات المطوّرة
-// - تجمع بين بساطة تصميم HTML (الهامش من التكلفة/البيع، الربح الإجمالي، شرح طريقة الحساب)
-// - مع الحفاظ على جميع الخصائص: Supabase، تصدير Excel CSV، التحجيم، المشتريات وفواتير الشراء
+//  baker_calculator.dart — حاسبة ركن الحلويات (مطبخك بين يديك)
+//  4 أدوات احترافية متكاملة:
+//  1) حاسبة المقادير والوحدات (تحويل الوزن والسوائل + الكأس والملعقة للغرام حسب المادة)
+//  2) حاسبة التكلفة (جدول DataTable + نسبة هدر + أتعاب وغاز وتغليف + حفظ في Supabase + Excel CSV)
+//  3) تحويل الوصفات (تغيير عدد القطع + تغيير حجم القالب الدائري/المستطيل)
+//  4) حاسبة الأرباح (هامش الربح، سعر الجملة، تقريب السعر، حساب عكسي، بالحبة/العلبة/الكيلو)
 // ============================================================
 
 class PresetIngredient {
@@ -18,6 +19,8 @@ class PresetIngredient {
   final double defaultPackPrice;
   final double defaultPackQty;
   final String packUnit;
+  final double? gramsPerCup; // وزن 1 كأس (240 مل) بالغرام لهذه المادة
+  final double? gramsPerTbsp; // وزن 1 ملعقة كبيرة بالغرام
 
   const PresetIngredient({
     required this.category,
@@ -26,6 +29,8 @@ class PresetIngredient {
     required this.defaultPackPrice,
     required this.defaultPackQty,
     String? packUnit,
+    this.gramsPerCup,
+    this.gramsPerTbsp,
   }) : packUnit = packUnit ?? unit;
 }
 
@@ -45,13 +50,17 @@ const List<String> kIngredientCategories = [
   'مصاريف التشغيل',
 ];
 
-const List<String> kCalcUnits = ['غ', 'كغ', 'مل', 'لتر', 'حبة', 'قطرة', 'علبة', 'ملعقة'];
+const List<String> kCalcUnits = ['غ', 'كغ', 'مل', 'لتر', 'كأس', 'ملعقة كبيرة', 'حبة', 'قطرة', 'علبة'];
 
 double _unitFactor(String unit) {
   switch (unit) {
     case 'كغ':
     case 'لتر':
       return 1000.0;
+    case 'كأس':
+      return 240.0;
+    case 'ملعقة كبيرة':
+      return 15.0;
     case 'غ':
     case 'مل':
     default:
@@ -60,7 +69,7 @@ double _unitFactor(String unit) {
 }
 
 bool _isWeight(String unit) => unit == 'غ' || unit == 'كغ';
-bool _isVolume(String unit) => unit == 'مل' || unit == 'لتر';
+bool _isVolume(String unit) => unit == 'مل' || unit == 'لتر' || unit == 'كأس' || unit == 'ملعقة كبيرة';
 
 double convertUnitQty(double qty, String fromUnit, String toUnit) {
   if (fromUnit == toUnit) return qty;
@@ -78,66 +87,66 @@ double roundPrice(double value, int step) {
 
 const List<PresetIngredient> kPresetIngredients = [
   // 1. الدقيق والسميد والحبوب
-  PresetIngredient(category: 'الدقيق والسميد', name: 'فرينة T45 / حلويات', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 150, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'فرينة T55', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 90, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد رقيق', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 100, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد متوسط', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 100, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد خشن (قلب اللوز)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 110, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'نشاء الذرة (مايزينا)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 300, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'دقيق اللوز', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2800, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'دقيق الأرز', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 350, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'شوفان', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 400, defaultPackQty: 1),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'خميرة خبز جافة', unit: 'غ', packUnit: 'غ', defaultPackPrice: 250, defaultPackQty: 125),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'خميرة كيميائية (بيكنج باودر)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 25, defaultPackQty: 10),
-  PresetIngredient(category: 'الدقيق والسميد', name: 'بيكربونات الصوديوم', unit: 'غ', packUnit: 'غ', defaultPackPrice: 100, defaultPackQty: 100),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'فرينة T45 / حلويات', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 150, defaultPackQty: 1, gramsPerCup: 125, gramsPerTbsp: 10),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'فرينة T55', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 90, defaultPackQty: 1, gramsPerCup: 125, gramsPerTbsp: 10),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد رقيق', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 100, defaultPackQty: 1, gramsPerCup: 165, gramsPerTbsp: 12),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد متوسط', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 100, defaultPackQty: 1, gramsPerCup: 170, gramsPerTbsp: 13),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'سميد خشن (قلب اللوز)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 110, defaultPackQty: 1, gramsPerCup: 175, gramsPerTbsp: 14),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'نشاء الذرة (مايزينا)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 300, defaultPackQty: 1, gramsPerCup: 120, gramsPerTbsp: 10),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'دقيق اللوز', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2800, defaultPackQty: 1, gramsPerCup: 100, gramsPerTbsp: 8),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'دقيق الأرز', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 350, defaultPackQty: 1, gramsPerCup: 160, gramsPerTbsp: 12),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'شوفان', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 400, defaultPackQty: 1, gramsPerCup: 90, gramsPerTbsp: 7),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'خميرة خبز جافة', unit: 'غ', packUnit: 'غ', defaultPackPrice: 250, defaultPackQty: 125, gramsPerTbsp: 10),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'خميرة كيميائية (بيكنج باودر)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 25, defaultPackQty: 10, gramsPerTbsp: 12),
+  PresetIngredient(category: 'الدقيق والسميد', name: 'بيكربونات الصوديوم', unit: 'غ', packUnit: 'غ', defaultPackPrice: 100, defaultPackQty: 100, gramsPerTbsp: 14),
 
   // 2. الدهون والألبان والبيض والماء
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ماء (شرب / مقطر للتحضير)', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 0, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ماء معدني / قارورة', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 30, defaultPackQty: 1),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ماء (شرب / مقطر للتحضير)', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 0, defaultPackQty: 1, gramsPerCup: 240, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ماء معدني / قارورة', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 30, defaultPackQty: 1, gramsPerCup: 240, gramsPerTbsp: 15),
   PresetIngredient(category: 'الدهون والألبان والبيض', name: 'بيض كامل', unit: 'حبة', packUnit: 'حبة', defaultPackPrice: 20, defaultPackQty: 1),
   PresetIngredient(category: 'الدهون والألبان والبيض', name: 'صفار بيض', unit: 'حبة', packUnit: 'حبة', defaultPackPrice: 15, defaultPackQty: 1),
   PresetIngredient(category: 'الدهون والألبان والبيض', name: 'بياض بيض', unit: 'حبة', packUnit: 'حبة', defaultPackPrice: 10, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زبدة طبيعية', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1800, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'مارغرين توريق (فيوتاج)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 480, defaultPackQty: 500),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'مارغرين حلويات (أوبلين/صول)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 380, defaultPackQty: 500),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'سمن (مدينة / نباتي)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 650, defaultPackQty: 500),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زيت نباتي', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 150, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زيت جوز الهند', unit: 'مل', packUnit: 'مل', defaultPackPrice: 800, defaultPackQty: 500),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب سائل', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 120, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب بودرة (لحظة)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 650, defaultPackQty: 500),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'كريمة سائلة (هوبلا/فريش)', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 750, defaultPackQty: 1),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'بودرة شانتيي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1200, defaultPackQty: 1),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زبدة طبيعية', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1800, defaultPackQty: 1, gramsPerCup: 225, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'مارغرين توريق (فيوتاج)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 480, defaultPackQty: 500, gramsPerCup: 225, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'مارغرين حلويات (أوبلين/صول)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 380, defaultPackQty: 500, gramsPerCup: 225, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'سمن (مدينة / نباتي)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 650, defaultPackQty: 500, gramsPerCup: 210, gramsPerTbsp: 14),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زيت نباتي', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 150, defaultPackQty: 1, gramsPerCup: 220, gramsPerTbsp: 14),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'زيت جوز الهند', unit: 'مل', packUnit: 'مل', defaultPackPrice: 800, defaultPackQty: 500, gramsPerCup: 220, gramsPerTbsp: 14),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب سائل', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 120, defaultPackQty: 1, gramsPerCup: 240, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب بودرة (لحظة)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 650, defaultPackQty: 500, gramsPerCup: 110, gramsPerTbsp: 8),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'كريمة سائلة (هوبلا/فريش)', unit: 'مل', packUnit: 'لتر', defaultPackPrice: 750, defaultPackQty: 1, gramsPerCup: 240, gramsPerTbsp: 15),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'بودرة شانتيي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1200, defaultPackQty: 1, gramsPerCup: 120, gramsPerTbsp: 10),
   PresetIngredient(category: 'الدهون والألبان والبيض', name: 'جبن ماسكاربون', unit: 'غ', packUnit: 'غ', defaultPackPrice: 950, defaultPackQty: 500),
   PresetIngredient(category: 'الدهون والألبان والبيض', name: 'جبن كريمي للحلويات', unit: 'غ', packUnit: 'غ', defaultPackPrice: 600, defaultPackQty: 400),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب مكثف محلى (نيسلي)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 480, defaultPackQty: 397),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب مكثف كراميل', unit: 'غ', packUnit: 'غ', defaultPackPrice: 550, defaultPackQty: 397),
-  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ياغورت طبيعي / رايب', unit: 'غ', packUnit: 'غ', defaultPackPrice: 50, defaultPackQty: 100),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب مكثف محلى (نيسلي)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 480, defaultPackQty: 397, gramsPerCup: 305, gramsPerTbsp: 20),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'حليب مكثف كراميل', unit: 'غ', packUnit: 'غ', defaultPackPrice: 550, defaultPackQty: 397, gramsPerCup: 310, gramsPerTbsp: 20),
+  PresetIngredient(category: 'الدهون والألبان والبيض', name: 'ياغورت طبيعي / رايب', unit: 'غ', packUnit: 'غ', defaultPackPrice: 50, defaultPackQty: 100, gramsPerCup: 245, gramsPerTbsp: 15),
 
   // 3. السكريات والعسل والشرابات
-  PresetIngredient(category: 'السكريات والعسل', name: 'سكر أبيض خشن', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 95, defaultPackQty: 1),
-  PresetIngredient(category: 'السكريات والعسل', name: 'سكر ناعم (قلاصي)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 200, defaultPackQty: 1),
-  PresetIngredient(category: 'السكريات والعسل', name: 'سكر بني (كاسوناد)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 450, defaultPackQty: 1),
+  PresetIngredient(category: 'السكريات والعسل', name: 'سكر أبيض خشن', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 95, defaultPackQty: 1, gramsPerCup: 200, gramsPerTbsp: 15),
+  PresetIngredient(category: 'السكريات والعسل', name: 'سكر ناعم (قلاصي)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 200, defaultPackQty: 1, gramsPerCup: 120, gramsPerTbsp: 10),
+  PresetIngredient(category: 'السكريات والعسل', name: 'سكر بني (كاسوناد)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 450, defaultPackQty: 1, gramsPerCup: 210, gramsPerTbsp: 15),
   PresetIngredient(category: 'السكريات والعسل', name: 'سكر فانيلا', unit: 'غ', packUnit: 'غ', defaultPackPrice: 20, defaultPackQty: 10),
-  PresetIngredient(category: 'السكريات والعسل', name: 'عسل طبيعي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 3500, defaultPackQty: 1),
-  PresetIngredient(category: 'السكريات والعسل', name: 'عسل صناعي (المرجان)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 450, defaultPackQty: 1),
-  PresetIngredient(category: 'السكريات والعسل', name: 'جلوكوز سائل', unit: 'غ', packUnit: 'غ', defaultPackPrice: 400, defaultPackQty: 500),
+  PresetIngredient(category: 'السكريات والعسل', name: 'عسل طبيعي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 3500, defaultPackQty: 1, gramsPerCup: 330, gramsPerTbsp: 21),
+  PresetIngredient(category: 'السكريات والعسل', name: 'عسل صناعي (المرجان)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 450, defaultPackQty: 1, gramsPerCup: 330, gramsPerTbsp: 21),
+  PresetIngredient(category: 'السكريات والعسل', name: 'جلوكوز سائل', unit: 'غ', packUnit: 'غ', defaultPackPrice: 400, defaultPackQty: 500, gramsPerCup: 340, gramsPerTbsp: 22),
   PresetIngredient(category: 'السكريات والعسل', name: 'سكر إنفيرت / تريمولين', unit: 'غ', packUnit: 'غ', defaultPackPrice: 600, defaultPackQty: 500),
-  PresetIngredient(category: 'السكريات والعسل', name: 'شراب (سيرو) نكهات', unit: 'مل', packUnit: 'مل', defaultPackPrice: 450, defaultPackQty: 500),
+  PresetIngredient(category: 'السكريات والعسل', name: 'شراب (سيرو) نكهات', unit: 'مل', packUnit: 'مل', defaultPackPrice: 450, defaultPackQty: 500, gramsPerCup: 280, gramsPerTbsp: 18),
   PresetIngredient(category: 'السكريات والعسل', name: 'سكر لؤلؤي للتزيين', unit: 'غ', packUnit: 'غ', defaultPackPrice: 500, defaultPackQty: 250),
 
   // 4. المكسرات والفواكه الجافة
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز بقشوره', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1800, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز مقشر (أبيض)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2400, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز شرائح (إيفيلي)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2600, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز كونكاسي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2500, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جوز (قرعاع)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2200, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'فستق (بيستاش)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 5500, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'بندق (نوازيت)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 3200, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'كاوكاو مقشر / محمص', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 650, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جوز الهند (نواد كوكو)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 900, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جلجلان (سمسم)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 800, defaultPackQty: 1),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز بقشوره', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1800, defaultPackQty: 1, gramsPerCup: 145),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز مقشر (أبيض)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2400, defaultPackQty: 1, gramsPerCup: 140),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز شرائح (إيفيلي)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2600, defaultPackQty: 1, gramsPerCup: 95),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'لوز كونكاسي', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2500, defaultPackQty: 1, gramsPerCup: 120),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جوز (قرعاع)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2200, defaultPackQty: 1, gramsPerCup: 115),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'فستق (بيستاش)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 5500, defaultPackQty: 1, gramsPerCup: 125),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'بندق (نوازيت)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 3200, defaultPackQty: 1, gramsPerCup: 135),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'كاوكاو مقشر / محمص', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 650, defaultPackQty: 1, gramsPerCup: 145),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جوز الهند (نواد كوكو)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 900, defaultPackQty: 1, gramsPerCup: 85),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'جلجلان (سمسم)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 800, defaultPackQty: 1, gramsPerCup: 145),
   PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'غرس / تمر', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 500, defaultPackQty: 1),
-  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'زبيب', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 900, defaultPackQty: 1),
+  PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'زبيب', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 900, defaultPackQty: 1, gramsPerCup: 150),
   PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'تين مجفف', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1400, defaultPackQty: 1),
   PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'مشمش مجفف', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1600, defaultPackQty: 1),
   PresetIngredient(category: 'المكسرات والفواكه الجافة', name: 'فواكه مسكرة (كومفي)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 900, defaultPackQty: 1),
@@ -148,9 +157,9 @@ const List<PresetIngredient> kPresetIngredients = [
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'شوكولاتة بالحليب', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1400, defaultPackQty: 1),
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'شوكولاتة بيضاء', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1500, defaultPackQty: 1),
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'شوكولاتة غلاصاج (دادا/أومباسادور)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 650, defaultPackQty: 500),
-  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'حبيبات شوكولاتة (بيبيت)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1200, defaultPackQty: 1),
-  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'كاكاو مر', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1400, defaultPackQty: 1),
-  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'كاكاو محلى', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 800, defaultPackQty: 1),
+  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'حبيبات شوكولاتة (بيبيت)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1200, defaultPackQty: 1, gramsPerCup: 170),
+  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'كاكاو مر', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 1400, defaultPackQty: 1, gramsPerCup: 100, gramsPerTbsp: 8),
+  PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'كاكاو محلى', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 800, defaultPackQty: 1, gramsPerCup: 120, gramsPerTbsp: 10),
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'براليني (لوز / بندق)', unit: 'غ', packUnit: 'كغ', defaultPackPrice: 2800, defaultPackQty: 1),
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'كريمة البندق (نوتيلا/أوبتيلا)', unit: 'غ', packUnit: 'غ', defaultPackPrice: 950, defaultPackQty: 750),
   PresetIngredient(category: 'الشوكولاتة والحشوات', name: 'زبدة الفول السوداني', unit: 'غ', packUnit: 'غ', defaultPackPrice: 600, defaultPackQty: 500),
@@ -164,8 +173,8 @@ const List<PresetIngredient> kPresetIngredients = [
   // 6. النكهات والعطورات
   PresetIngredient(category: 'النكهات والعطورات', name: 'فانيليا سائلة', unit: 'مل', packUnit: 'مل', defaultPackPrice: 250, defaultPackQty: 100),
   PresetIngredient(category: 'النكهات والعطورات', name: 'فانيليا بودرة', unit: 'غ', packUnit: 'غ', defaultPackPrice: 200, defaultPackQty: 100),
-  PresetIngredient(category: 'النكهات والعطورات', name: 'ماء الزهر (مقطر)', unit: 'مل', packUnit: 'مل', defaultPackPrice: 180, defaultPackQty: 500),
-  PresetIngredient(category: 'النكهات والعطورات', name: 'ماء الورد', unit: 'مل', packUnit: 'مل', defaultPackPrice: 200, defaultPackQty: 500),
+  PresetIngredient(category: 'النكهات والعطورات', name: 'ماء الزهر (مقطر)', unit: 'مل', packUnit: 'مل', defaultPackPrice: 180, defaultPackQty: 500, gramsPerCup: 240, gramsPerTbsp: 15),
+  PresetIngredient(category: 'النكهات والعطورات', name: 'ماء الورد', unit: 'مل', packUnit: 'مل', defaultPackPrice: 200, defaultPackQty: 500, gramsPerCup: 240, gramsPerTbsp: 15),
   PresetIngredient(category: 'النكهات والعطورات', name: 'روح اللوز المر', unit: 'قطرة', packUnit: 'قطرة', defaultPackPrice: 200, defaultPackQty: 100),
   PresetIngredient(category: 'النكهات والعطورات', name: 'نكهة البندق (Arôme)', unit: 'مل', packUnit: 'مل', defaultPackPrice: 250, defaultPackQty: 50),
   PresetIngredient(category: 'النكهات والعطورات', name: 'نكهة الكراميل', unit: 'مل', packUnit: 'مل', defaultPackPrice: 250, defaultPackQty: 50),
@@ -296,8 +305,6 @@ class SavedRecipe {
   final double packagingCost;
   final double wastePercent;
   final double profitMargin;
-  final String marginMode; // 'cost' or 'sale'
-  final String notes;
 
   const SavedRecipe({
     this.id,
@@ -309,32 +316,17 @@ class SavedRecipe {
     this.utilitiesCost = 0,
     this.packagingCost = 0,
     this.wastePercent = 0,
-    this.profitMargin = 30,
-    this.marginMode = 'cost',
-    this.notes = '',
+    this.profitMargin = 40,
   });
 
   double get rawIngredientsCost =>
       ingredients.fold<double>(0, (sum, i) => sum + i.cost);
-
   double get wasteCost => rawIngredientsCost * (wastePercent / 100);
-
   double get extraCost => laborCost + utilitiesCost + packagingCost;
-
   double get totalCost => rawIngredientsCost + wasteCost + extraCost;
-
-  double get finalRecipePrice {
-    if (marginMode == 'sale') {
-      return profitMargin < 100 ? totalCost / (1 - profitMargin / 100) : 0;
-    }
-    return totalCost * (1 + profitMargin / 100);
-  }
-
+  double get finalRecipePrice => totalCost * (1 + profitMargin / 100);
   double get unitCost => basePieces <= 0 ? 0 : totalCost / basePieces;
-
-  double get unitSellPrice =>
-      basePieces <= 0 ? 0 : finalRecipePrice / basePieces;
-
+  double get unitSellPrice => basePieces <= 0 ? 0 : finalRecipePrice / basePieces;
   double get kgSellPrice {
     final kg = netWeightGrams / 1000.0;
     return kg <= 0 ? 0 : finalRecipePrice / kg;
@@ -355,9 +347,7 @@ class SavedRecipe {
       utilitiesCost: (m['utilities_cost'] as num?)?.toDouble() ?? 0,
       packagingCost: (m['packaging_cost'] as num?)?.toDouble() ?? 0,
       wastePercent: (m['waste_percent'] as num?)?.toDouble() ?? 0,
-      profitMargin: (m['profit_margin'] as num?)?.toDouble() ?? 30,
-      marginMode: '${m['margin_mode'] ?? 'cost'}',
-      notes: '${m['notes'] ?? ''}',
+      profitMargin: (m['profit_margin'] as num?)?.toDouble() ?? 40,
     );
   }
 }
@@ -369,7 +359,8 @@ String _fmtNum(double v) {
 
 String _fmtDzd(double v) => dzd(v.round());
 
-/// تصدير الوصفة وتكاليفها إلى ملف CSV متوافق مع Excel (UTF-8 BOM)
+String _csvEsc(String s) => '"${s.replaceAll('"', '""')}"';
+
 Future<void> exportRecipeToExcelCsv(BuildContext context, SavedRecipe r) async {
   final buf = StringBuffer();
   buf.write('\uFEFF');
@@ -383,10 +374,8 @@ Future<void> exportRecipeToExcelCsv(BuildContext context, SavedRecipe r) async {
   buf.writeln('الكهرباء والغاز,${r.utilitiesCost.toStringAsFixed(2)}');
   buf.writeln('التغليف,${r.packagingCost.toStringAsFixed(2)}');
   buf.writeln('التكلفة النهائية,${r.totalCost.toStringAsFixed(2)}');
-  buf.writeln('طريقة الهامش,${r.marginMode == 'sale' ? 'نسبة من سعر البيع' : 'نسبة من التكلفة'}');
   buf.writeln('هامش الربح (%),${r.profitMargin.toStringAsFixed(1)}');
   buf.writeln('السعر النهائي للوصفة,${r.finalRecipePrice.toStringAsFixed(2)}');
-  buf.writeln('الربح الإجمالي,${(r.finalRecipePrice - r.totalCost).toStringAsFixed(2)}');
   buf.writeln('سعر بيع الحبة,${r.unitSellPrice.toStringAsFixed(2)}');
   buf.writeln('سعر بيع الكيلو,${r.kgSellPrice.toStringAsFixed(2)}');
   buf.writeln('');
@@ -396,21 +385,17 @@ Future<void> exportRecipeToExcelCsv(BuildContext context, SavedRecipe r) async {
       '${_csvEsc(it.name)},${it.qty},${_csvEsc(it.unit)},${it.packPrice},${it.packQty},${_csvEsc(it.packUnit)},${it.cost.toStringAsFixed(2)}',
     );
   }
-
-  final fileName = 'وصفة_${r.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.csv';
   await Clipboard.setData(ClipboardData(text: buf.toString()));
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text('تم نسخ بيانات Excel ($fileName) للحافظة — الصقها مباشرة في Excel أو جدول البيانات.'),
+    const SnackBar(
+      content: Text('تم نسخ بيانات Excel (CSV) للحافظة — الصقها مباشرة في Excel أو جدول البيانات.'),
     ),
   );
 }
 
-String _csvEsc(String s) => '"${s.replaceAll('"', '""')}"';
-
 // ============================================================
-// الشاشة الرئيسية لحاسبة ركن الحلويات
+//  الشاشة الرئيسية: حاسبة ركن الحلويات — مطبخك بين يديك (4 بطاقات)
 // ============================================================
 class BakerCalculatorScreen extends StatelessWidget {
   const BakerCalculatorScreen({super.key});
@@ -423,56 +408,81 @@ class BakerCalculatorScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            '🍰 حاسبة ركن الحلويات الشاملة',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: kBrown),
+            '🧁 حاسبة ركن الحلويات',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: kBrown),
           ),
           const SizedBox(height: 4),
           const Text(
-            'مكونات ← تكاليف أخرى ← هامش ربح (من التكلفة أو البيع) ← سعر الحبة والكيلو + Excel وSupabase',
-            style: TextStyle(color: kMuted, fontSize: 12),
+            'مطبخك بين يديك · احسب المقادير والتكلفة والأرباح بكل سهولة.',
+            style: TextStyle(color: kMuted, fontSize: 13),
+          ),
+          const SizedBox(height: 18),
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 14,
+            childAspectRatio: 0.92,
+            children: [
+              _HubCard(
+                bg: const Color(0xFFFDF3E7),
+                iconColor: const Color(0xFFB36B1E),
+                icon: Icons.balance,
+                title: 'حاسبة المقادير',
+                subtitle: 'التحويل بين الوحدات والكميات',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const IngredientsConverterScreen()),
+                ),
+              ),
+              _HubCard(
+                bg: const Color(0xFFEBF6EE),
+                iconColor: const Color(0xFF2E7D32),
+                icon: Icons.calculate_outlined,
+                title: 'حاسبة التكلفة',
+                subtitle: 'تكلفة كل وصفة وقطعة (جدول)',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const RecipeCostStudioScreen()),
+                ),
+              ),
+              _HubCard(
+                bg: const Color(0xFFF3EBF8),
+                iconColor: const Color(0xFF6A1B9A),
+                icon: Icons.transform,
+                title: 'تحويل الوصفات',
+                subtitle: 'تغيير عدد القطع والقوالب',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const RecipeScalerScreen()),
+                ),
+              ),
+              _HubCard(
+                bg: const Color(0xFFEBF3FC),
+                iconColor: const Color(0xFF1565C0),
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'حاسبة الأرباح',
+                subtitle: 'سعر البيع وهامش الربح',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ProfitCalculatorScreen()),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
-          _ActionCard(
-            bg: const Color(0xFFFDE8DC),
-            icon: Icons.calculate_outlined,
-            iconColor: const Color(0xFFC2410C),
-            title: 'حاسبة الوصفة الكاملة (التصميم الجديد)',
-            subtitle: 'أضف المكونات، التكاليف الثابتة، طريقة حساب الهامش، وشاهد الربح الإجمالي وطريقة الحساب مع تصدير Excel',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const RecipeCostStudioScreen()),
-            ),
-          ),
-          _ActionCard(
-            bg: const Color(0xFFFCEBF0),
-            icon: Icons.menu_book_outlined,
-            iconColor: kPrimary,
-            title: 'الوصفات المنجزة والمحفوظة',
-            subtitle: 'استرجاع الوصفات من Supabase، تعديلها، تحجيمها، أو تصديرها إلى Excel',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SavedRecipesScreen()),
-            ),
-          ),
-          _ActionCard(
-            bg: const Color(0xFFFDF3E7),
-            icon: Icons.balance,
-            iconColor: const Color(0xFFB36B1E),
-            title: 'تحجيم المقادير لطلبية',
-            subtitle: 'مضاعفة أو تقليل مقادير وصفة محفوظة حسب عدد الحبات المطلوب',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const RecipeScalerScreen()),
-            ),
-          ),
-          _ActionCard(
-            bg: const Color(0xFFEBF3FC),
-            icon: Icons.document_scanner,
-            iconColor: const Color(0xFF1565C0),
-            title: 'المشتريات وفواتير الشراء',
-            subtitle: 'تصوير الفاتورة وتحديث أسعار المواد تلقائياً في Supabase والحاسبة',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const PurchasesPage(
-                  geminiApiKey: String.fromEnvironment('GEMINI_API_KEY'),
-                ),
+          Card(
+            elevation: 0,
+            color: const Color(0xFFFCEBF0),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              leading: const CircleAvatar(
+                backgroundColor: Colors.white,
+                child: Icon(Icons.menu_book_outlined, color: kPrimary),
+              ),
+              title: const Text('الوصفات المنجزة والمحفوظة', style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('مرتبطة بجدول recipes في Supabase مع تصدير Excel (CSV)'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SavedRecipesScreen()),
               ),
             ),
           ),
@@ -482,18 +492,18 @@ class BakerCalculatorScreen extends StatelessWidget {
   }
 }
 
-class _ActionCard extends StatelessWidget {
+class _HubCard extends StatelessWidget {
   final Color bg;
-  final IconData icon;
   final Color iconColor;
+  final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
 
-  const _ActionCard({
+  const _HubCard({
     required this.bg,
-    required this.icon,
     required this.iconColor,
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
@@ -501,32 +511,206 @@ class _ActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
+    return Material(
       color: bg,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: CircleAvatar(
-          radius: 26,
-          backgroundColor: Colors.white,
-          child: Icon(icon, color: iconColor, size: 28),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kBrown)),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(subtitle, style: const TextStyle(fontSize: 12, height: 1.4)),
-        ),
-        trailing: const Icon(Icons.chevron_left),
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
         onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 38, color: iconColor),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kBrown),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: iconColor.withValues(alpha: 0.9), height: 1.35),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 // ============================================================
-// الشاشة الموحدة: تصميم HTML + كامل ميزات Supabase و Excel
+//  1) حاسبة المقادير والوحدات (التحويل الذكي للكأس/الملعقة إلى غرامات حسب المادة)
+// ============================================================
+class IngredientsConverterScreen extends StatefulWidget {
+  const IngredientsConverterScreen({super.key});
+
+  @override
+  State<IngredientsConverterScreen> createState() => _IngredientsConverterScreenState();
+}
+
+class _IngredientsConverterScreenState extends State<IngredientsConverterScreen> {
+  final _qtyCtrl = TextEditingController(text: '1');
+  String _selectedCat = 'الكل';
+  String _query = '';
+  PresetIngredient _selected = kPresetIngredients.first;
+  String _fromUnit = 'كأس';
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _qty => double.tryParse(_qtyCtrl.text.trim()) ?? 0;
+
+  double get _inGramsOrMl {
+    if (_fromUnit == 'كأس') return _qty * (_selected.gramsPerCup ?? 240);
+    if (_fromUnit == 'ملعقة كبيرة') return _qty * (_selected.gramsPerTbsp ?? 15);
+    if (_fromUnit == 'كغ' || _fromUnit == 'لتر') return _qty * 1000;
+    return _qty;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gOrMl = _inGramsOrMl;
+    final cups = (_selected.gramsPerCup ?? 240) == 0 ? 0 : gOrMl / (_selected.gramsPerCup ?? 240);
+    final tbsp = (_selected.gramsPerTbsp ?? 15) == 0 ? 0 : gOrMl / (_selected.gramsPerTbsp ?? 15);
+
+    final filtered = kPresetIngredients.where((p) {
+      final okCat = _selectedCat == 'الكل' || p.category == _selectedCat;
+      final okQ = _query.isEmpty || p.name.contains(_query);
+      return okCat && okQ;
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('حاسبة المقادير والوحدات')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFDF3E7),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_selected.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrown)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _qtyCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'الكمية',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(borderSide: BorderSide.none),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    DropdownButton<String>(
+                      value: _fromUnit,
+                      items: const [
+                        DropdownMenuItem(value: 'كأس', child: Text('كأس (240 مل)')),
+                        DropdownMenuItem(value: 'ملعقة كبيرة', child: Text('ملعقة كبيرة')),
+                        DropdownMenuItem(value: 'غ', child: Text('غرام (غ)')),
+                        DropdownMenuItem(value: 'كغ', child: Text('كيلوغرام (كغ)')),
+                        DropdownMenuItem(value: 'مل', child: Text('ملليلتر (مل)')),
+                        DropdownMenuItem(value: 'لتر', child: Text('لتر')),
+                      ],
+                      onChanged: (v) => setState(() => _fromUnit = v ?? _fromUnit),
+                    ),
+                  ],
+                ),
+                const Divider(height: 22),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _metricBox('${_fmtNum(gOrMl)} ${_selected.unit == 'مل' ? 'مل' : 'غ'}', 'بالوزن/الحجم'),
+                    _metricBox('${cups.toStringAsFixed(2)} كأس', 'بالكأس'),
+                    _metricBox('${tbsp.toStringAsFixed(1)} م.ك', 'بالملعقة'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('اختر المادة من القائمة الشاملة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          TextField(
+            onChanged: (v) => setState(() => _query = v.trim()),
+            decoration: InputDecoration(
+              hintText: 'ابحث: فرينة، سكر، عسل، زبدة، لوز، ماء، بيض...',
+              prefixIcon: const Icon(Icons.search),
+              isDense: true,
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final c in kIngredientCategories)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: ChoiceChip(
+                      label: Text(c, style: const TextStyle(fontSize: 12)),
+                      selected: _selectedCat == c,
+                      onSelected: (_) => setState(() => _selectedCat = c),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final p in filtered)
+            Card(
+              elevation: 0,
+              color: _selected.name == p.name ? kPrimarySoft : Colors.white,
+              margin: const EdgeInsets.symmetric(vertical: 3),
+              child: ListTile(
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  '${p.category}${p.gramsPerCup != null ? ' · 1 كأس ≈ ${_fmtNum(p.gramsPerCup!)} غ/مل' : ''}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: _selected.name == p.name
+                    ? const Icon(Icons.check_circle, color: kPrimary)
+                    : null,
+                onTap: () => setState(() => _selected = p),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metricBox(String val, String label) => Column(
+        children: [
+          Text(val, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: kPrimary)),
+          Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
+        ],
+      );
+}
+
+// ============================================================
+//  2) حاسبة التكلفة (جدول DataTable + هدر + مصاريف + حفظ + تصدير Excel)
 // ============================================================
 class RecipeCostStudioScreen extends StatefulWidget {
   final SavedRecipe? initialRecipe;
@@ -537,20 +721,15 @@ class RecipeCostStudioScreen extends StatefulWidget {
 }
 
 class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
-  static const _accent = Color(0xFFC2410C);
-  static const _accentSoft = Color(0xFFFDE8DC);
-  static const _okGreen = Color(0xFF166534);
-
   final _nameCtrl = TextEditingController();
   final _piecesCtrl = TextEditingController(text: '30');
   final _weightCtrl = TextEditingController(text: '1000');
   final _laborCtrl = TextEditingController(text: '0');
   final _utilitiesCtrl = TextEditingController(text: '0');
   final _packagingCtrl = TextEditingController(text: '0');
-  final _marginCtrl = TextEditingController(text: '30');
+  final _marginCtrl = TextEditingController(text: '40');
   final List<CalcIngredient> _items = [];
 
-  String _marginMode = 'cost'; // 'cost' or 'sale'
   double _wastePercent = 0;
   bool _isWholesale = false;
   int _roundStep = 10;
@@ -568,7 +747,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
       _utilitiesCtrl.text = _fmtNum(r.utilitiesCost);
       _packagingCtrl.text = _fmtNum(r.packagingCost);
       _marginCtrl.text = _fmtNum(r.profitMargin);
-      _marginMode = r.marginMode;
       _wastePercent = r.wastePercent;
       _items.addAll(r.ingredients.map((e) => CalcIngredient.fromMap(e.toMap())));
     }
@@ -591,33 +769,20 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
   double get _labor => double.tryParse(_laborCtrl.text.trim()) ?? 0;
   double get _utilities => double.tryParse(_utilitiesCtrl.text.trim()) ?? 0;
   double get _packaging => double.tryParse(_packagingCtrl.text.trim()) ?? 0;
-  double get _otherCost => _labor + _utilities + _packaging;
-  double get _totalCost => _rawCost + _wasteCost + _otherCost;
-
+  double get _totalCost => _rawCost + _wasteCost + _labor + _utilities + _packaging;
   double get _margin {
-    final base = double.tryParse(_marginCtrl.text.trim()) ?? 30;
-    return _isWholesale ? (base * 0.7).clamp(5, 95) : base;
+    final base = double.tryParse(_marginCtrl.text.trim()) ?? 40;
+    return _isWholesale ? (base * 0.7).clamp(5, 200) : base;
   }
-
-  double get _rawSalePrice {
-    if (_marginMode == 'sale') {
-      return _margin < 100 ? _totalCost / (1 - _margin / 100) : 0;
-    }
-    return _totalCost * (1 + _margin / 100);
-  }
-
-  double get _finalRecipePrice => roundPrice(_rawSalePrice, _roundStep);
-  double get _profit => _finalRecipePrice - _totalCost;
-
-  int get _pieces => int.tryParse(_piecesCtrl.text.trim()) ?? 0;
-  double get _netWeightGrams => double.tryParse(_weightCtrl.text.trim()) ?? 0;
-  double get _netWeightKg => _netWeightGrams / 1000.0;
-
+  double get _finalRecipePrice => roundPrice(_totalCost * (1 + _margin / 100), _roundStep);
+  int get _pieces => int.tryParse(_piecesCtrl.text.trim()) ?? 1;
+  double get _netWeightGrams => double.tryParse(_weightCtrl.text.trim()) ?? 1000;
   double get _unitSellPrice => _pieces <= 0 ? 0 : _finalRecipePrice / _pieces;
-  double get _kgSellPrice => _netWeightKg <= 0 ? 0 : _finalRecipePrice / _netWeightKg;
-
-  double get _foodCostRatio =>
-      _finalRecipePrice <= 0 ? 0 : (_rawCost / _finalRecipePrice) * 100;
+  double get _kgSellPrice {
+    final kg = _netWeightGrams / 1000.0;
+    return kg <= 0 ? 0 : _finalRecipePrice / kg;
+  }
+  double get _foodCostRatio => _finalRecipePrice <= 0 ? 0 : (_rawCost / _finalRecipePrice) * 100;
 
   SavedRecipe _buildRecipe() => SavedRecipe(
         id: widget.initialRecipe?.id,
@@ -630,7 +795,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
         packagingCost: _packaging,
         wastePercent: _wastePercent,
         profitMargin: _margin,
-        marginMode: _marginMode,
       );
 
   Future<void> _addIngredient() async {
@@ -638,14 +802,10 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (_) => const _QuickIngredientSheet(),
     );
-    if (res != null && mounted) {
-      setState(() => _items.add(res));
-    }
+    if (res != null && mounted) setState(() => _items.add(res));
   }
 
   Future<void> _editIngredient(int index) async {
@@ -666,27 +826,10 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                RawMaterialPicker(
-                  onSelected: (name, unitPrice, rawUnit) {
-                    setLocal(() {
-                      nameCtrl.text = name;
-                      priceCtrl.text = unitPrice.toStringAsFixed(0);
-                      packQtyCtrl.text = '1';
-                      packUnit = _normalizeUnit(rawUnit);
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
                 TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم المكون')),
                 Row(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: qtyCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'الكمية المستعملة'),
-                      ),
-                    ),
+                    Expanded(child: TextField(controller: qtyCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'الكمية المستعملة'))),
                     const SizedBox(width: 8),
                     DropdownButton<String>(
                       value: kCalcUnits.contains(unit) ? unit : 'غ',
@@ -695,20 +838,10 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
                     ),
                   ],
                 ),
-                TextField(
-                  controller: priceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'سعر الكيلو / العبوة (د.ج)'),
-                ),
+                TextField(controller: priceCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'سعر الكيلو / العبوة (د.ج)')),
                 Row(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: packQtyCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'حجم العبوة'),
-                      ),
-                    ),
+                    Expanded(child: TextField(controller: packQtyCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'حجم العبوة'))),
                     const SizedBox(width: 8),
                     DropdownButton<String>(
                       value: kCalcUnits.contains(packUnit) ? packUnit : 'كغ',
@@ -736,28 +869,6 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
         it.packQty = double.tryParse(packQtyCtrl.text.trim()) ?? it.packQty;
         it.packUnit = packUnit;
       });
-    }
-  }
-
-  String _normalizeUnit(String u) {
-    switch (u.trim().toLowerCase()) {
-      case 'kg':
-      case 'كغ':
-        return 'كغ';
-      case 'g':
-      case 'غ':
-        return 'غ';
-      case 'l':
-      case 'لتر':
-        return 'لتر';
-      case 'ml':
-      case 'مل':
-        return 'مل';
-      case 'pcs':
-      case 'حبة':
-        return 'حبة';
-      default:
-        return kCalcUnits.contains(u) ? u : 'كغ';
     }
   }
 
@@ -796,14 +907,10 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
   Widget build(BuildContext context) {
     final foodCost = _foodCostRatio;
     final warningFoodCost = foodCost > 45;
-    final bySale = _marginMode == 'sale';
-    final formula = bySale
-        ? '${_fmtDzd(_totalCost)} ÷ (1 − ${_fmtNum(_margin)}/100)'
-        : '${_fmtDzd(_totalCost)} × (1 + ${_fmtNum(_margin)}/100)';
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('🍰 حاسبة الحلويات'),
+        title: const Text('حاسبة التكلفة'),
         actions: [
           IconButton(
             tooltip: 'تصدير Excel (CSV)',
@@ -811,269 +918,144 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
             onPressed: () => exportRecipeToExcelCsv(context, _buildRecipe()),
           ),
           IconButton(
-            tooltip: 'حفظ الوصفة في Supabase',
+            tooltip: 'حفظ الوصفة',
             icon: const Icon(Icons.save_outlined),
             onPressed: _saving ? null : _saveRecipe,
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addIngredient,
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة مكون'),
+      ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'اسم الوصفة',
-                      hintText: 'مثال: مقروط اللوز',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _piecesCtrl,
-                          keyboardType: TextInputType.number,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'عدد الحبات',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _weightCtrl,
-                          keyboardType: TextInputType.number,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'الوزن (غ)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _marginCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'الربح %',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    value: _marginMode,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: 'طريقة حساب الهامش',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'cost', child: Text('نسبة من التكلفة (الأكثر شيوعاً)')),
-                      DropdownMenuItem(value: 'sale', child: Text('نسبة من سعر البيع')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _marginMode = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('سعر الجملة (-30%)', style: TextStyle(fontSize: 12)),
-                        selected: _isWholesale,
-                        onSelected: (v) => setState(() => _isWholesale = v),
-                      ),
-                      for (final s in [1, 10, 50])
-                        ChoiceChip(
-                          label: Text(s == 1 ? 'بلا تقريب' : 'تقريب $s دج', style: const TextStyle(fontSize: 12)),
-                          selected: _roundStep == s,
-                          onSelected: (_) => setState(() => _roundStep = s),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'اسم الوصفة (مثال: دزيريات، بقلاوة، صابلي)',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderSide: BorderSide.none),
             ),
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: _piecesCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'عدد الحبات', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none)))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: _weightCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'الوزن الصافي (غ)', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none)))),
+            ],
+          ),
           const SizedBox(height: 12),
-
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('المكونات', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  if (_items.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        'لا توجد مكونات بعد. اضغط «إضافة مكوّن» للاختيار من القائمة أو من مشترياتك.',
-                        style: TextStyle(color: kMuted, fontSize: 13),
-                      ),
-                    )
-                  else
+          const Text('جدول المكونات والتكاليف', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 6),
+          if (_items.isEmpty)
+            const Card(
+              elevation: 0,
+              color: Colors.white,
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('اضغط "إضافة مكون" (مثال: 100 غ فرينة بسعر 150 دج للكيلو = 15 دج).'),
+              ),
+            )
+          else
+            Card(
+              elevation: 0,
+              color: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              clipBehavior: Clip.antiAlias,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowColor: WidgetStateProperty.all(const Color(0xFFFCEBF0)),
+                  columnSpacing: 18,
+                  horizontalMargin: 12,
+                  columns: const [
+                    DataColumn(label: Text('المكون', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('الكمية', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('سعر العبوة/الكيلو', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('التكلفة', style: TextStyle(fontWeight: FontWeight.bold))),
+                    DataColumn(label: Text('إجراء', style: TextStyle(fontWeight: FontWeight.bold))),
+                  ],
+                  rows: [
                     for (var i = 0; i < _items.length; i++)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFBF6F1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: ListTile(
-                          dense: true,
-                          title: Text(_items[i].name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(
-                            '${_fmtNum(_items[i].qty)} ${_items[i].unit} · ${_fmtDzd(_items[i].packPrice)} / ${_fmtNum(_items[i].packQty)} ${_items[i].packUnit}',
-                            style: const TextStyle(fontSize: 12),
+                      DataRow(
+                        cells: [
+                          DataCell(Text(_items[i].name, style: const TextStyle(fontWeight: FontWeight.w600)), onTap: () => _editIngredient(i)),
+                          DataCell(Text('${_fmtNum(_items[i].qty)} ${_items[i].unit}'), onTap: () => _editIngredient(i)),
+                          DataCell(Text('${_fmtDzd(_items[i].packPrice)} / ${_fmtNum(_items[i].packQty)} ${_items[i].packUnit}'), onTap: () => _editIngredient(i)),
+                          DataCell(Text(_fmtDzd(_items[i].cost), style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary)), onTap: () => _editIngredient(i)),
+                          DataCell(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(icon: const Icon(Icons.edit_outlined, size: 18, color: kBrown), onPressed: () => _editIngredient(i)),
+                                IconButton(icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red), onPressed: () => setState(() => _items.removeAt(i))),
+                              ],
+                            ),
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_fmtDzd(_items[i].cost), style: const TextStyle(fontWeight: FontWeight.bold, color: _accent)),
-                              IconButton(
-                                icon: const Icon(Icons.close, color: Colors.red, size: 18),
-                                onPressed: () => setState(() => _items.removeAt(i)),
-                              ),
-                            ],
-                          ),
-                          onTap: () => _editIngredient(i),
-                        ),
+                        ],
                       ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(backgroundColor: _accentSoft, foregroundColor: _accent),
-                      onPressed: _addIngredient,
-                      icon: const Icon(Icons.add),
-                      label: const Text('إضافة مكوّن'),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 12),
-
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('تكاليف أخرى', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  _costField('الأتعاب / اليد العاملة (دج)', _laborCtrl),
-                  const SizedBox(height: 6),
-                  _costField('الماء والكهرباء والغاز (دج)', _utilitiesCtrl),
-                  const SizedBox(height: 6),
-                  _costField('التغليف (دج)', _packagingCtrl),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text('الهدر: ${_wastePercent.round()}%', style: const TextStyle(fontSize: 13)),
-                      Expanded(
-                        child: Slider(
-                          value: _wastePercent,
-                          min: 0,
-                          max: 15,
-                          divisions: 15,
-                          onChanged: (v) => setState(() => _wastePercent = v),
-                        ),
-                      ),
-                      Text(_fmtDzd(_wasteCost), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const Divider(),
-                  _sumRow('مجموع المكونات', _fmtDzd(_rawCost)),
-                  _sumRow('مجموع التكاليف الأخرى + الهدر', _fmtDzd(_otherCost + _wasteCost)),
-                  _sumRow('المجموع الكلي', _fmtDzd(_totalCost), bold: true),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: _accentSoft,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      children: [
-                        _bigRow(
-                          'سعر البيع بالحبة',
-                          _pieces > 0 ? _fmtDzd(_unitSellPrice) : '— أدخل عدد الحبات',
-                        ),
-                        const SizedBox(height: 6),
-                        _bigRow(
-                          'سعر البيع بالكيلوغرام',
-                          _netWeightKg > 0 ? _fmtDzd(_kgSellPrice) : '— أدخل وزن الناتج',
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('الربح الإجمالي', style: TextStyle(fontSize: 13, color: kMuted)),
-                            Text(_fmtDzd(_profit), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: kMuted)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Text(
-                            'نسبة المواد الأولية من السعر: ${foodCost.toStringAsFixed(1)}%${warningFoodCost ? ' (تنبيه: مرتفعة)' : ''}',
-                            style: TextStyle(fontSize: 12, color: warningFoodCost ? Colors.red : kMuted),
-                          ),
-                        ),
-                        ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          title: const Text('طريقة الحساب', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                          children: [
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Text(
-                                '1) المجموع الكلي = ${_fmtDzd(_rawCost)} + ${_fmtDzd(_otherCost + _wasteCost)} = ${_fmtDzd(_totalCost)}\n'
-                                '2) سعر البيع الإجمالي = $formula = ${_fmtDzd(_finalRecipePrice)}\n'
-                                '3) بالحبة = ${_fmtDzd(_finalRecipePrice)} ÷ $_pieces حبة = ${_pieces > 0 ? _fmtDzd(_unitSellPrice) : '—'}\n'
-                                '4) بالكيلوغرام = ${_fmtDzd(_finalRecipePrice)} ÷ ${_netWeightKg.toStringAsFixed(2)} كغ = ${_netWeightKg > 0 ? _fmtDzd(_kgSellPrice) : '—'}',
-                                style: const TextStyle(fontSize: 13, height: 1.7),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          const Text('الأتعاب، الغاز والكهرباء، والتغليف', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: _laborCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'الأتعاب (د.ج)', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none), isDense: true))),
+              const SizedBox(width: 8),
+              Expanded(child: TextField(controller: _utilitiesCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'غاز وكهرباء', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none), isDense: true))),
+              const SizedBox(width: 8),
+              Expanded(child: TextField(controller: _packagingCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'التغليف', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none), isDense: true))),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text('نسبة الهدر: ${_wastePercent.round()}%'),
+              Expanded(child: Slider(value: _wastePercent, min: 0, max: 15, divisions: 15, onChanged: (v) => setState(() => _wastePercent = v))),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: _marginCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'هامش الربح (%)', filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderSide: BorderSide.none), isDense: true))),
+              const SizedBox(width: 10),
+              ChoiceChip(label: const Text('سعر الجملة (-30%)'), selected: _isWholesale, onSelected: (v) => setState(() => _isWholesale = v)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final s in [1, 10, 50])
+                ChoiceChip(label: Text(s == 1 ? 'بلا تقريب' : 'تقريب $s د.ج'), selected: _roundStep == s, onSelected: (_) => setState(() => _roundStep = s)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: const Color(0xFFEBF3FC), borderRadius: BorderRadius.circular(20)),
+            child: Column(
+              children: [
+                _row('تكلفة المكونات + الهدر:', _fmtDzd(_rawCost + _wasteCost)),
+                _row('الأتعاب + الغاز + التغليف:', _fmtDzd(_labor + _utilities + _packaging)),
+                _row('التكلفة النهائية للوصفة:', _fmtDzd(_totalCost), bold: true),
+                const Divider(),
+                _row('السعر النهائي للوصفة:', _fmtDzd(_finalRecipePrice), bold: true, color: const Color(0xFF1565C0)),
+                _row('سعر البيع للحبة ($_pieces حبة):', _fmtDzd(_unitSellPrice), bold: true, color: kPrimary),
+                _row('سعر البيع بالميزان (للكيلو):', _fmtDzd(_kgSellPrice), bold: true, color: const Color(0xFF2E7D32)),
+                const SizedBox(height: 6),
+                Text(
+                  'نسبة المواد الأولية من السعر: ${foodCost.toStringAsFixed(1)}%${warningFoodCost ? ' (تنبيه: مرتفعة)' : ''}',
+                  style: TextStyle(fontSize: 12, color: warningFoodCost ? Colors.red : kMuted),
+                ),
+              ],
             ),
           ),
         ],
@@ -1081,44 +1063,15 @@ class _RecipeCostStudioScreenState extends State<RecipeCostStudioScreen> {
     );
   }
 
-  Widget _costField(String label, TextEditingController ctrl) {
-    return Row(
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-        SizedBox(
-          width: 120,
-          child: TextField(
-            controller: ctrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: '0 دج',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _sumRow(String k, String v, {bool bold = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+  Widget _row(String k, String v, {bool bold = false, Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(k, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
-            Text(v, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(v, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.w600, color: color, fontSize: bold ? 16 : 14)),
           ],
         ),
-      );
-
-  Widget _bigRow(String k, String v) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(k, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          Text(v, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _okGreen)),
-        ],
       );
 }
 
@@ -1133,28 +1086,6 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
   String _query = '';
   String _cat = 'الكل';
 
-  String _normalizeUnit(String u) {
-    switch (u.trim().toLowerCase()) {
-      case 'kg':
-      case 'كغ':
-        return 'كغ';
-      case 'g':
-      case 'غ':
-        return 'غ';
-      case 'l':
-      case 'لتر':
-        return 'لتر';
-      case 'ml':
-      case 'مل':
-        return 'مل';
-      case 'pcs':
-      case 'حبة':
-        return 'حبة';
-      default:
-        return kCalcUnits.contains(u) ? u : 'كغ';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final list = kPresetIngredients.where((p) {
@@ -1165,7 +1096,7 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.85,
+      initialChildSize: 0.8,
       builder: (_, ctrl) => Column(
         children: [
           Padding(
@@ -1180,28 +1111,6 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
                   child: const Text('+ مخصص'),
                 ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: RawMaterialPicker(
-              onSelected: (name, unitPrice, rawUnit) {
-                final normalizedPackUnit = _normalizeUnit(rawUnit);
-                final usedUnit = normalizedPackUnit == 'كغ'
-                    ? 'غ'
-                    : (normalizedPackUnit == 'لتر' ? 'مل' : normalizedPackUnit);
-                final defaultQty = (usedUnit == 'غ' || usedUnit == 'مل') ? 100.0 : 1.0;
-                Navigator.of(context).pop(
-                  CalcIngredient(
-                    name: name,
-                    qty: defaultQty,
-                    unit: usedUnit,
-                    packPrice: unitPrice,
-                    packQty: 1,
-                    packUnit: normalizedPackUnit,
-                  ),
-                );
-              },
             ),
           ),
           Padding(
@@ -1220,11 +1129,7 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
                 for (final c in kIngredientCategories)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: ChoiceChip(
-                      label: Text(c, style: const TextStyle(fontSize: 12)),
-                      selected: _cat == c,
-                      onSelected: (_) => setState(() => _cat = c),
-                    ),
+                    child: ChoiceChip(label: Text(c, style: const TextStyle(fontSize: 12)), selected: _cat == c, onSelected: (_) => setState(() => _cat = c)),
                   ),
               ],
             ),
@@ -1260,7 +1165,222 @@ class _QuickIngredientSheetState extends State<_QuickIngredientSheet> {
 }
 
 // ============================================================
-// الوصفات المحفوظة في Supabase (مع تصدير Excel)
+//  3) تحويل الوصفات (تغيير عدد القطع + حجم القالب الدائري/المستطيل)
+// ============================================================
+class RecipeScalerScreen extends StatefulWidget {
+  final SavedRecipe? initialRecipe;
+  const RecipeScalerScreen({super.key, this.initialRecipe});
+
+  @override
+  State<RecipeScalerScreen> createState() => _RecipeScalerScreenState();
+}
+
+class _RecipeScalerScreenState extends State<RecipeScalerScreen> {
+  String _mode = 'pieces'; // 'pieces' | 'round' | 'rect'
+  final _baseCtrl = TextEditingController(text: '30');
+  final _targetCtrl = TextEditingController(text: '60');
+  final _d1Ctrl = TextEditingController(text: '20');
+  final _d2Ctrl = TextEditingController(text: '26');
+  final _l1Ctrl = TextEditingController(text: '30');
+  final _w1Ctrl = TextEditingController(text: '20');
+  final _l2Ctrl = TextEditingController(text: '40');
+  final _w2Ctrl = TextEditingController(text: '30');
+  final List<CalcIngredient> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.initialRecipe;
+    if (r != null) {
+      _baseCtrl.text = '${r.basePieces}';
+      _targetCtrl.text = '${r.basePieces * 2}';
+      _items.addAll(r.ingredients.map((e) => CalcIngredient.fromMap(e.toMap())));
+    }
+  }
+
+  double get _factor {
+    if (_mode == 'round') {
+      final d1 = double.tryParse(_d1Ctrl.text.trim()) ?? 20;
+      final d2 = double.tryParse(_d2Ctrl.text.trim()) ?? 20;
+      return d1 <= 0 ? 1 : (d2 * d2) / (d1 * d1);
+    } else if (_mode == 'rect') {
+      final a1 = (double.tryParse(_l1Ctrl.text.trim()) ?? 1) * (double.tryParse(_w1Ctrl.text.trim()) ?? 1);
+      final a2 = (double.tryParse(_l2Ctrl.text.trim()) ?? 1) * (double.tryParse(_w2Ctrl.text.trim()) ?? 1);
+      return a1 <= 0 ? 1 : a2 / a1;
+    } else {
+      final b = double.tryParse(_baseCtrl.text.trim()) ?? 1;
+      final t = double.tryParse(_targetCtrl.text.trim()) ?? 1;
+      return b <= 0 ? 1 : t / b;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = _factor;
+    return Scaffold(
+      appBar: AppBar(title: const Text('تحويل الوصفات والقوالب')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'pieces', label: Text('عدد القطع')),
+              ButtonSegment(value: 'round', label: Text('قالب دائري')),
+              ButtonSegment(value: 'rect', label: Text('صينية مستطيلة')),
+            ],
+            selected: {_mode},
+            onSelectionChanged: (s) => setState(() => _mode = s.first),
+          ),
+          const SizedBox(height: 12),
+          if (_mode == 'pieces')
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _baseCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العدد الأصلي', filled: true, fillColor: Colors.white))),
+                const SizedBox(width: 10),
+                Expanded(child: TextField(controller: _targetCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العدد المطلوب', filled: true, fillColor: Colors.white))),
+              ],
+            )
+          else if (_mode == 'round')
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _d1Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'القطر الأصلي (سم)', filled: true, fillColor: Colors.white))),
+                const SizedBox(width: 10),
+                Expanded(child: TextField(controller: _d2Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'القطر الجديد (سم)', filled: true, fillColor: Colors.white))),
+              ],
+            )
+          else
+            Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: _l1Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'الطول الأصلي (سم)', filled: true, fillColor: Colors.white))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: _w1Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العرض الأصلي (سم)', filled: true, fillColor: Colors.white))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: _l2Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'الطول الجديد (سم)', filled: true, fillColor: Colors.white))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: _w2Ctrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العرض الجديد (سم)', filled: true, fillColor: Colors.white))),
+                  ],
+                ),
+              ],
+            ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: const Color(0xFFF3EBF8), borderRadius: BorderRadius.circular(14)),
+            child: Text('معامل التحويل: اضرب كل مقادير الوصفة في × ${f.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF6A1B9A))),
+          ),
+          const SizedBox(height: 12),
+          for (final it in _items)
+            Card(
+              elevation: 0,
+              color: Colors.white,
+              child: ListTile(
+                title: Text(it.name),
+                subtitle: Text('الأصل: ${_fmtNum(it.qty)} ${it.unit}  ←  الجديد: ${_fmtNum(it.qty * f)} ${it.unit}'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+//  4) حاسبة الأرباح (سعر البيع وهامش الربح + الحساب العكسي + العلبة والكيلو)
+// ============================================================
+class ProfitCalculatorScreen extends StatefulWidget {
+  final double initialUnitCost;
+  const ProfitCalculatorScreen({super.key, this.initialUnitCost = 80});
+
+  @override
+  State<ProfitCalculatorScreen> createState() => _ProfitCalculatorScreenState();
+}
+
+class _ProfitCalculatorScreenState extends State<ProfitCalculatorScreen> {
+  late final TextEditingController _costCtrl;
+  final _qtyCtrl = TextEditingController(text: '100');
+  final _marketPriceCtrl = TextEditingController(text: '150');
+  bool _reverseMode = false;
+  int _roundStep = 10;
+  double _margin = 50;
+
+  @override
+  void initState() {
+    super.initState();
+    _costCtrl = TextEditingController(text: _fmtNum(widget.initialUnitCost));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unitCost = double.tryParse(_costCtrl.text.trim()) ?? 0;
+    final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 1;
+    final marketPrice = double.tryParse(_marketPriceCtrl.text.trim()) ?? 0;
+    final sellPrice = _reverseMode ? marketPrice : roundPrice(unitCost * (1 + _margin / 100), _roundStep);
+    final profitPerUnit = sellPrice - unitCost;
+    final effectiveMargin = unitCost <= 0 ? 0 : (profitPerUnit / unitCost) * 100;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('حاسبة الأرباح')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('من نسبة الربح')),
+              ButtonSegment(value: true, label: Text('حساب عكسي (سعر السوق)')),
+            ],
+            selected: {_reverseMode},
+            onSelectionChanged: (s) => setState(() => _reverseMode = s.first),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: TextField(controller: _costCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'تكلفة الحبة (د.ج)', filled: true, fillColor: Colors.white))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: _qtyCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'عدد الحبات', filled: true, fillColor: Colors.white))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_reverseMode)
+            TextField(controller: _marketPriceCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'سعر السوق للحبة (د.ج)', filled: true, fillColor: Colors.white))
+          else ...[
+            Text('هامش الربح: ${_margin.round()}%', style: const TextStyle(fontWeight: FontWeight.bold)),
+            Slider(value: _margin, min: 5, max: 200, divisions: 39, onChanged: (v) => setState(() => _margin = v)),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final s in [1, 10, 50])
+                  ChoiceChip(label: Text(s == 1 ? 'بلا تقريب' : 'تقريب $s د.ج'), selected: _roundStep == s, onSelected: (_) => setState(() => _roundStep = s)),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: const Color(0xFFEBF3FC), borderRadius: BorderRadius.circular(18)),
+            child: Column(
+              children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('سعر البيع للحبة:'), Text(_fmtDzd(sellPrice), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1565C0)))]),
+                const SizedBox(height: 6),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('صافي الربح للحبة:'), Text('${_fmtDzd(profitPerUnit)} (${effectiveMargin.toStringAsFixed(1)}%)', style: const TextStyle(fontWeight: FontWeight.bold))]),
+                const Divider(),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('إجمالي الربح لـ $qty حبة:'), Text(_fmtDzd(profitPerUnit * qty), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: Color(0xFF2E7D32)))]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+//  الوصفات المنجزة والمحفوظة (Supabase)
 // ============================================================
 class SavedRecipesScreen extends StatefulWidget {
   const SavedRecipesScreen({super.key});
@@ -1283,7 +1403,7 @@ class _SavedRecipesScreenState extends State<SavedRecipesScreen> {
     setState(() => _loading = true);
     try {
       final rows = await db.from('recipes').select().order('created_at', ascending: false);
-      _recipes = (rows as List).map((e) => SavedRecipe.fromMap(Map<String, dynamic>.from(e))).toList();
+      _recipes = List<Map<String, dynamic>>.from(rows).map(SavedRecipe.fromMap).toList();
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
@@ -1334,7 +1454,7 @@ class _SavedRecipesScreenState extends State<SavedRecipesScreen> {
                           itemBuilder: (_) => const [
                             PopupMenuItem(value: 'excel', child: Text('تصدير Excel (CSV)')),
                             PopupMenuItem(value: 'edit', child: Text('تعديل الوصفة')),
-                            PopupMenuItem(value: 'scale', child: Text('تحجيم المقادير')),
+                            PopupMenuItem(value: 'scale', child: Text('تحويل الوصفة / القالب')),
                             PopupMenuItem(value: 'delete', child: Text('حذف', style: TextStyle(color: Colors.red))),
                           ],
                         ),
@@ -1348,70 +1468,6 @@ class _SavedRecipesScreenState extends State<SavedRecipesScreen> {
                     );
                   },
                 ),
-    );
-  }
-}
-
-// ============================================================
-// تحجيم المقادير لطلبية
-// ============================================================
-class RecipeScalerScreen extends StatefulWidget {
-  final SavedRecipe? initialRecipe;
-  const RecipeScalerScreen({super.key, this.initialRecipe});
-
-  @override
-  State<RecipeScalerScreen> createState() => _RecipeScalerScreenState();
-}
-
-class _RecipeScalerScreenState extends State<RecipeScalerScreen> {
-  final _baseCtrl = TextEditingController(text: '30');
-  final _targetCtrl = TextEditingController(text: '100');
-  final List<CalcIngredient> _items = [];
-
-  @override
-  void initState() {
-    super.initState();
-    final r = widget.initialRecipe;
-    if (r != null) {
-      _baseCtrl.text = '${r.basePieces}';
-      _targetCtrl.text = '${r.basePieces * 2}';
-      _items.addAll(r.ingredients.map((e) => CalcIngredient.fromMap(e.toMap())));
-    }
-  }
-
-  double get _factor {
-    final b = double.tryParse(_baseCtrl.text.trim()) ?? 1;
-    final t = double.tryParse(_targetCtrl.text.trim()) ?? 1;
-    return b <= 0 ? 1 : t / b;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final f = _factor;
-    return Scaffold(
-      appBar: AppBar(title: const Text('تحجيم المقادير')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            children: [
-              Expanded(child: TextField(controller: _baseCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العدد الأساسي', filled: true, fillColor: Colors.white))),
-              const SizedBox(width: 10),
-              Expanded(child: TextField(controller: _targetCtrl, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'العدد المطلوب', filled: true, fillColor: Colors.white))),
-            ],
-          ),
-          const SizedBox(height: 12),
-          for (final it in _items)
-            Card(
-              elevation: 0,
-              color: Colors.white,
-              child: ListTile(
-                title: Text(it.name),
-                subtitle: Text('الجديد: ${_fmtNum(it.qty * f)} ${it.unit}'),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
