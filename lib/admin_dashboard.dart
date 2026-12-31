@@ -52,6 +52,41 @@ void _alertNewOrder() {
   } catch (_) {}
 }
 
+int _total(Map<String, dynamic> r) => num.tryParse('${r['total'] ?? 0}')?.toInt() ?? 0;
+
+Map<String, int> _itemQty(Iterable<Map<String, dynamic>> rows) {
+  final qty = <String, int>{};
+  for (final r in rows) {
+    for (final it in (r['items'] as List?) ?? const []) {
+      final name = '${(it as Map)['name']}';
+      qty[name] = (qty[name] ?? 0) + (num.tryParse('${it['qty'] ?? 0}')?.toInt() ?? 0);
+    }
+  }
+  return qty;
+}
+
+Future<void> _copy(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (context.mounted) _toast(context, 'تم النسخ');
+}
+
+Future<void> _copyCsv(BuildContext context, List<Map<String, dynamic>> rows) {
+  String cell(Object? v) {
+    var t = '${v ?? ''}';
+    if (t.startsWith(RegExp(r'[=+\-@]'))) t = "'$t";
+    return '"${t.replaceAll('"', '""')}"';
+  }
+
+  final lines = [
+    'code,name,phone,total,status,needed_date,created_at',
+    for (final r in rows)
+      [r['code'], r['customer_name'], r['phone'], r['total'], r['status'], r['needed_date'], r['created_at']]
+          .map(cell)
+          .join(','),
+  ];
+  return _copy(context, lines.join('\n'));
+}
+
 // ---------- حساب الإحصائيات ----------
 class _Stats {
   int newCount = 0;
@@ -77,7 +112,7 @@ _Stats _compute(List<Map<String, dynamic>> rows) {
     final day = DateTime(created.year, created.month, created.day);
     final age = today.difference(day).inDays;
     if (age < 0) continue;
-    final total = ((r['total'] ?? 0) as num).toInt();
+    final total = _total(r);
     if (age == 0) {
       s.todayOrders++;
       s.todayRevenue += total;
@@ -118,6 +153,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   bool _loading = true;
   int _lastNew = -1;
   Timer? _timer;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -133,6 +169,8 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   }
 
   Future<void> _load() async {
+    if (_busy) return;
+    _busy = true;
     try {
       final rows = await db
           .from('orders')
@@ -157,6 +195,8 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    } finally {
+      _busy = false;
     }
   }
 
@@ -218,6 +258,20 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
     } catch (_) {
       if (mounted) _toast(context, 'تعذّر الحفظ');
     }
+  }
+
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تسجيل الخروج؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('خروج')),
+        ],
+      ),
+    );
+    if (ok == true) widget.onLogout();
   }
 
   Widget _stat(String title, String value, IconData icon, {Color? color}) {
@@ -358,7 +412,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
           IconButton(
             tooltip: 'تسجيل الخروج',
             icon: const Icon(Icons.logout),
-            onPressed: widget.onLogout,
+            onPressed: _confirmLogout,
           ),
         ],
       ),
@@ -431,7 +485,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
                     for (final r in _urgent)
                       ListTile(
                         dense: true,
-                        title: Text('${r['customer_name']} — ${dzd((r['total'] as num).toInt())}'),
+                        title: Text('${r['customer_name']} — ${dzd(_total(r))}'),
                         subtitle: Text('${r['needed_date']}'),
                         trailing: Text(
                           const ['اليوم', 'غدًا', 'بعد يومين', 'بعد 3 أيام']
@@ -689,6 +743,36 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
     await _load(silent: true);
   }
 
+  Future<void> _call(Map<String, dynamic> r) async {
+    final phone = '${r['phone'] ?? ''}'.replaceAll(RegExp(r'[^0-9+]'), '');
+    try {
+      final ok = await launchUrl(Uri.parse('tel:$phone'));
+      if (!ok && mounted) _toast(context, 'تعذّر فتح الاتصال');
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّر فتح الاتصال');
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إلغاء طلب ${r['customer_name']}؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('تراجع')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('إلغاء الطلب')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await db.from('orders').update({'status': 'cancelled'}).eq('id', r['id']);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّرت العملية. تحقق من الاتصال.');
+    }
+    await _load(silent: true);
+  }
+
   int _count(String status) => _rows.where((r) => r['status'] == status).length;
 
   @override
@@ -711,9 +795,9 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
         title: const Text('الطلبات'),
         actions: [
           IconButton(
-            tooltip: 'تصدير CSV',
-            icon: const Icon(Icons.download_outlined),
-            onPressed: _rows.isEmpty ? null : () => exportOrdersCsv(context, _rows),
+            tooltip: 'نسخ الطلبات (CSV)',
+            icon: const Icon(Icons.copy_all_outlined),
+            onPressed: _rows.isEmpty ? null : () => _copyCsv(context, _rows),
           ),
         ],
       ),
@@ -841,7 +925,7 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                                             ),
                                             const Text(' · '),
                                             Text(
-                                              dzd((r['total'] as num).toInt()),
+                                              dzd(_total(r)),
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.bold,
                                                 color: kPrimary,
@@ -861,12 +945,27 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                                             ),
                                           ],
                                         ),
-                                        if (_next[status] != null)
-                                          TextButton.icon(
-                                            onPressed: () => _advance(r),
-                                            icon: const Icon(Icons.arrow_circle_left_outlined),
-                                            label: Text('نقل إلى: ${_labels[_next[status]]}'),
-                                          ),
+                                        Wrap(
+                                          children: [
+                                            if (_next[status] != null)
+                                              TextButton.icon(
+                                                onPressed: () => _advance(r),
+                                                icon: const Icon(Icons.arrow_circle_left_outlined),
+                                                label: Text('نقل إلى: ${_labels[_next[status]]}'),
+                                              ),
+                                            TextButton.icon(
+                                              onPressed: () => _call(r),
+                                              icon: const Icon(Icons.call_outlined),
+                                              label: const Text('اتصال'),
+                                            ),
+                                            if (_next[status] != null)
+                                              TextButton.icon(
+                                                onPressed: () => _cancel(r),
+                                                icon: const Icon(Icons.close),
+                                                label: const Text('إلغاء'),
+                                              ),
+                                          ],
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -917,19 +1016,23 @@ class _OrdersLoaderState extends State<_OrdersLoader> {
   }();
 
   Widget _day(String title, List<Map<String, dynamic>> rows, int days) {
-    final qty = <String, int>{};
-    for (final r in rows.where((r) => _dueIn(r, days))) {
-      for (final it in (r['items'] as List?) ?? const []) {
-        final name = '${(it as Map)['name']}';
-        qty[name] = (qty[name] ?? 0) + ((it['qty'] ?? 0) as num).toInt();
-      }
-    }
+    final qty = _itemQty(rows.where((r) => _dueIn(r, days)));
     return Card(
       elevation: 0,
       color: Colors.white,
       child: Column(
         children: [
-          ListTile(title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold))),
+          ListTile(
+            title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            trailing: IconButton(
+              tooltip: 'نسخ القائمة',
+              icon: const Icon(Icons.copy),
+              onPressed: qty.isEmpty
+                  ? null
+                  : () => _copy(context,
+                      '$title:\n${qty.entries.map((e) => '${e.key} × ${e.value}').join('\n')}'),
+            ),
+          ),
           if (qty.isEmpty) const ListTile(dense: true, title: Text('لا توجد طلبات')),
           for (final e in qty.entries)
             ListTile(dense: true, title: Text(e.key), trailing: Text('× ${e.value}')),
@@ -954,7 +1057,7 @@ class _OrdersLoaderState extends State<_OrdersLoader> {
             ),
           );
         }
-        if (!widget.prep) return SalesReportScreen(orders: rows);
+        if (!widget.prep) return _SalesReport(rows: rows);
         return Scaffold(
           appBar: AppBar(title: const Text('قائمة التحضير')),
           body: ListView(
@@ -963,6 +1066,72 @@ class _OrdersLoaderState extends State<_OrdersLoader> {
           ),
         );
       },
+    );
+  }
+}
+
+/// تقرير المبيعات (الطلبات الملغاة لا تُحتسب)
+class _SalesReport extends StatelessWidget {
+  final List<Map<String, dynamic>> rows;
+  const _SalesReport({required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    // الطلبات خلال آخر [days] يومًا
+    List<Map<String, dynamic>> within(int days) => rows.where((r) {
+          final d = DateTime.tryParse('${r['created_at'] ?? ''}')?.toLocal();
+          if (d == null || r['status'] == 'cancelled') return false;
+          final age = today.difference(DateTime(d.year, d.month, d.day)).inDays;
+          return age >= 0 && age < days;
+        }).toList();
+
+    Widget period(String title, int days) {
+      final list = within(days);
+      final sum = list.fold<int>(0, (a, r) => a + _total(r));
+      final average = list.isEmpty ? 0 : sum ~/ list.length;
+      return Card(
+        elevation: 0,
+        color: Colors.white,
+        child: ListTile(
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('عدد الطلبات: ${list.length} · متوسط الطلب: ${dzd(average)}'),
+          trailing: Text(dzd(sum),
+              style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary)),
+        ),
+      );
+    }
+
+    final top = _itemQty(within(30)).entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('تقرير المبيعات')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          period('اليوم', 1),
+          period('آخر 7 أيام', 7),
+          period('آخر 30 يومًا', 30),
+          Card(
+            elevation: 0,
+            color: Colors.white,
+            child: Column(
+              children: [
+                const ListTile(
+                  title: Text('الأكثر طلبًا (30 يومًا)',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                if (top.isEmpty) const ListTile(dense: true, title: Text('لا توجد بيانات')),
+                for (final e in top.take(10))
+                  ListTile(dense: true, title: Text(e.key), trailing: Text('× ${e.value}')),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
