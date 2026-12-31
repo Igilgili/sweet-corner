@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -431,11 +432,15 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           color: _hex(r['color'] as String?),
           child: images.isEmpty
               ? Center(child: Text(emoji, style: const TextStyle(fontSize: 26)))
-              : Image.network(
-                  images.first.toString(),
+              : CachedNetworkImage(
+                  imageUrl: images.first.toString(),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) =>
-                      Center(child: Text(emoji, style: const TextStyle(fontSize: 26))),
+                  placeholder: (_, __) => Center(
+                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                  ),
+                  errorWidget: (_, __, ___) => Center(
+                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                  ),
                 ),
         ),
       ),
@@ -575,15 +580,24 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       _toast(context, 'الحد الأقصى $_maxImages صور لكل منتج');
       return;
     }
-    final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1280,
-      imageQuality: 80,
-    );
-    if (file == null) return;
-    setState(() => _uploading = true);
     try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1280,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+
       final bytes = await file.readAsBytes();
+      if (bytes.length > 25 * 1024 * 1024) {
+        if (mounted) {
+          _toast(context, 'حجم الصورة كبير جداً (الحد الأقصى 25 ميجابايت).');
+        }
+        return;
+      }
+
+      if (mounted) setState(() => _uploading = true);
+
       final dot = file.name.lastIndexOf('.');
       var ext = dot >= 0 ? file.name.substring(dot + 1).toLowerCase() : 'jpg';
       if (!['jpg', 'jpeg', 'png', 'webp'].contains(ext)) ext = 'jpg';
@@ -598,12 +612,22 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: type));
       final url = db.storage.from(_bucket).getPublicUrl(path);
       if (mounted) setState(() => _images.add(url));
+    } on PlatformException catch (e) {
+      if (mounted) {
+        _toast(
+          context,
+          e.code.toLowerCase().contains('camera')
+              ? 'تعذّر الوصول إلى الكاميرا. تحقق من الأذونات.'
+              : 'تعذّر الوصول إلى المعرض. تحقق من الأذونات.',
+        );
+      }
     } catch (_) {
       if (mounted) {
         _toast(context, 'تعذّر رفع الصورة. تأكد من إعداد مخزن الصور في Supabase.');
       }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
     }
-    if (mounted) setState(() => _uploading = false);
   }
 
   Future<void> _save() async {
@@ -681,10 +705,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             Positioned.fill(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
-                child: Image.network(
-                  _images[index],
+                child: CachedNetworkImage(
+                  imageUrl: _images[index],
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const ColoredBox(
+                  placeholder: (_, __) => const ColoredBox(
+                    color: Colors.black12,
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+                  errorWidget: (_, __, ___) => const ColoredBox(
                     color: Colors.black12,
                     child: Icon(Icons.broken_image),
                   ),
@@ -3426,93 +3460,21 @@ class _BannerEditScreenState extends State<BannerEditScreen> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('مفعّل'),
+              title: const Text('إظهار البانر'),
               value: _active,
               onChanged: (v) => setState(() => _active = v),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(54),
+              ),
               onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: const Text('حفظ'),
+              icon: const Icon(Icons.save_outlined),
+              label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ'),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ============================================================
-//  تقرير المبيعات
-// ============================================================
-class SalesReportScreen extends StatelessWidget {
-  final List<Map<String, dynamic>> orders;
-  const SalesReportScreen({super.key, required this.orders});
-
-  Widget _tile(String title, Iterable<Map<String, dynamic>> rows) {
-    final total = rows.fold<int>(0, (s, r) => s + ((r['total'] ?? 0) as num).toInt());
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      child: ListTile(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text('عدد الطلبات: ${rows.length}'),
-        trailing: Text(
-          dzd(total),
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kPrimary),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final valid = orders.where((r) => r['status'] != 'cancelled').toList();
-    DateTime? date(Map<String, dynamic> r) =>
-        DateTime.tryParse('${r['created_at'] ?? ''}')?.toLocal();
-    final month = valid.where((r) {
-      final d = date(r);
-      return d != null && d.year == now.year && d.month == now.month;
-    }).toList();
-    final today = month.where((r) => date(r)!.day == now.day).toList();
-
-    final sold = <String, int>{};
-    for (final r in month) {
-      for (final it in (r['items'] as List?) ?? const []) {
-        final name = '${(it as Map)['name']}';
-        sold[name] = (sold[name] ?? 0) + ((it['qty'] ?? 0) as num).toInt();
-      }
-    }
-    final top = sold.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('تقرير المبيعات')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _tile('اليوم', today),
-          _tile('هذا الشهر', month),
-          _tile('آخر ${orders.length} طلب', valid),
-          const SizedBox(height: 16),
-          const Text('الأكثر طلبًا هذا الشهر', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          if (top.isEmpty) const Text('لا توجد بيانات بعد'),
-          for (final e in top.take(5))
-            ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value}')),
-          const SizedBox(height: 8),
-          const Text(
-            'المبالغ تشمل كل الطلبات غير الملغاة، مع رسوم التوصيل.',
-            style: TextStyle(fontSize: 12, color: kMuted),
-          ),
-        ],
       ),
     );
   }
