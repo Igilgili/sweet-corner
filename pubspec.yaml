@@ -12,24 +12,27 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  url_launcher: ^6.3.0
+
+  url_launcher: ^6.3.1
   supabase_flutter: ^2.8.0
+  shared_preferences: ^2.3.3
   image_picker: ^1.1.2
-  file_picker: ^10.3.2
-  shared_preferences: ^2.3.0
-  package_info_plus: ^8.1.2
-  pdf: ^3.10.0
-  printing: ^5.12.0
+  file_picker: ^8.1.4
+  path_provider: ^2.1.5
+  share_plus: ^10.1.2
+  cached_network_image: ^3.4.1
+  pdf: ^3.11.1
+  printing: ^5.13.4
   firebase_core: ^5.1.0
   firebase_messaging: ^17.2.0
-  path_provider: ^2.1.2
-  share_plus: ^10.0.0
   geolocator: ^14.0.2
+  package_info_plus: ^8.1.2
+  intl: ^0.19.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.1
 
 flutter:
@@ -39,5 +42,8 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: false
+  ios: true
   image_path: "assets/images/logo.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/images/logo.png"
+  remove_alpha_ios: true
