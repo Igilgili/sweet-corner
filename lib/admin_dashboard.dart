@@ -10,6 +10,7 @@ import 'extras.dart';
 import 'main.dart';
 import 'pro_tools.dart';
 import 'business.dart';
+import 'zones.dart';
 import 'dessert_calculator.dart';
 import 'purchases_page.dart';
 import 'push.dart';
@@ -606,7 +607,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               Icons.delivery_dining_outlined,
               'التوصيل',
               'رسوم حسب الولاية والبلدية · الافتراضي: ${dzd(deliveryFee.value)}',
-              () => const AdminDeliveryScreen(),
+              () => const AdminZonesScreen(),
             ),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 16, 4, 6),

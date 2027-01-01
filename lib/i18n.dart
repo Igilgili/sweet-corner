@@ -55,11 +55,15 @@ class Text extends m.StatelessWidget {
 }
 
 const Map<String, String> _prefixes = {
+  'المتوفر: ': 'Disponible : ',
   'تاريخ الاستلام: ': 'Date de retrait : ',
   'الحد الأدنى للتوصيل هو ': 'Minimum pour la livraison : ',
 };
 
 const Map<String, String> _fr = {
+  'الحي (جيجل)': 'Quartier (Jijel)', 'حي آخر': 'Autre quartier', 'اختر الحي': 'Choisissez le quartier',
+  'موقعنا': 'Notre adresse', 'تأكيد استلام الطلب': 'Confirmer la réception',
+  'شكرًا لك! تم تأكيد الاستلام': 'Merci, réception confirmée !', 'نسخ رقم الطلب': 'Copier le numéro',
   'ركن الحلويات': 'Sweet Corner', 'الكل': 'Tout', 'تقليدية': 'Traditionnel', 'عصرية': 'Moderne',
   'كيك وتارت': 'Gâteaux et tartes', 'مناسبات': 'Événements', 'مرطبات': 'Boissons',
   'السلة فارغة': 'Panier vide', 'قطعة واحدة': '1 article', 'قطعتان': '2 articles',

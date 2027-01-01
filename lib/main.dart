@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide Text;
 import 'i18n.dart';
+import 'zones.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
@@ -26,7 +27,6 @@ import 'support_chat.dart';
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
-/// يُقرأ تلقائيًا من التطبيق المثبت (pubspec.yaml)
 String currentAppVersion = '0.0.0';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
@@ -86,6 +86,7 @@ class Product {
   final String? image; // الصورة الرئيسية (رابط أو مسار assets)
   final List<String> images; // كل الصور (حتى 5)
   final bool inStock; // false = نفدت الكمية
+  final int? stock; // الكمية المتوفرة، null = بدون عدّ
 
   const Product({
     required this.id,
@@ -99,6 +100,7 @@ class Product {
     this.image,
     this.images = const [],
     this.inStock = true,
+    this.stock,
   });
 
   factory Product.fromMap(Map<String, dynamic> m) {
@@ -115,6 +117,7 @@ class Product {
       image: images.isNotEmpty ? images.first : null,
       images: images,
       inStock: m['in_stock'] != false,
+      stock: (m['stock_quantity'] as num?)?.toInt(),
     );
   }
 }
@@ -697,7 +700,7 @@ Future<void> main() async {
   try {
     currentAppVersion = (await PackageInfo.fromPlatform()).version;
   } catch (_) {
-    currentAppVersion = '999.0.0'; // تعذّرت القراءة: لا ننبّه
+    currentAppVersion = '999.0.0';
   }
   await initCloud();
   cart.addListener(() => discount.refresh());
@@ -1120,6 +1123,13 @@ class _AppDrawer extends StatelessWidget {
           page(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
           page(Icons.forum_outlined, 'دردشة مع الإدارة', () => const SupportChatScreen()),
           page(Icons.card_giftcard, 'بطاقة الولاء', () => const LoyaltyScreen()),
+          Builder(
+            builder: (context) => ListTile(
+              leading: const Icon(Icons.location_on, color: kPrimary),
+              title: const Text('موقعنا'),
+              onTap: () => openShopLocation(context),
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.language, color: kPrimary),
             title: Text(appLang.value == 'ar' ? 'Français' : 'العربية'),
@@ -1278,6 +1288,9 @@ class ProductCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: kBrown),
               ),
             ),
+            if (product.stock != null && product.inStock)
+              Text('المتوفر: ${product.stock}',
+                  style: const TextStyle(fontSize: 11, color: kPrimary)),
             if (product.unit.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1792,7 +1805,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            '${dzd(p.price)}  ·  ${p.unit}',
+            '${dzd(p.price)}  ·  ${p.unit}${p.stock == null ? '' : '  ·  المتوفر: ${p.stock}'}',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kPrimary),
           ),
           const SizedBox(height: 14),
@@ -2111,7 +2124,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   DeliveryMethod _method = DeliveryMethod.pickup;
   bool _sending = false;
   DateTime? _neededDate;
-  int? _wilaya;
+  int? _wilaya = kJijel;
   int? _commune; // 0 = بلدية أخرى (غير مدرجة)
   bool _remembered = false; // بيانات الزبون محفوظة من طلب سابق
   String? _mapLink; // موقع الزبون للتوصيل
@@ -2168,7 +2181,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _remembered = _name.text.isNotEmpty && _phone.text.isNotEmpty;
         final w = p.getInt('customer_wilaya');
         if (wilayasNotifier.value.any((x) => x.code == w)) {
-          _wilaya = w;
+          _wilaya = kJijel;
           final c = p.getInt('customer_commune');
           if (c == 0 || _communes.any((x) => x.id == c)) _commune = c;
         }
@@ -2471,36 +2484,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ],
             if (_method == DeliveryMethod.delivery) ...[
               if (_needsZone) ...[
-                DropdownButtonFormField<int>(
-                  value: _wilaya,
-                  isExpanded: true,
-                  menuMaxHeight: 360,
-                  decoration: _dec('الولاية', Icons.map_outlined),
-                  items: [
-                    for (final w in wilayasNotifier.value)
-                      DropdownMenuItem(value: w.code, child: Text(w.name)),
-                  ],
-                  onChanged: (v) => setState(() {
-                    _wilaya = v;
-                    _commune = null;
-                  }),
-                  validator: (v) => v == null ? 'اختر الولاية'.tr : null,
-                ),
-                const SizedBox(height: 12),
                 if (_wilaya != null && _communes.isNotEmpty) ...[
                   DropdownButtonFormField<int>(
                     key: ValueKey('commune-$_wilaya'),
                     value: _commune,
                     isExpanded: true,
                     menuMaxHeight: 360,
-                    decoration: _dec('البلدية', Icons.location_city_outlined),
+                    decoration: _dec('الحي (جيجل)', Icons.location_city_outlined),
                     items: [
                       for (final c in _communes)
                         DropdownMenuItem(value: c.id, child: Text(c.name)),
-                      const DropdownMenuItem(value: 0, child: Text('بلدية أخرى')),
+                      const DropdownMenuItem(value: 0, child: Text('حي آخر')),
                     ],
                     onChanged: (v) => setState(() => _commune = v),
-                    validator: (v) => v == null ? 'اختر البلدية'.tr : null,
+                    validator: (v) => v == null ? 'اختر الحي'.tr : null,
                   ),
                   const SizedBox(height: 12),
                 ],

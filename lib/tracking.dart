@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart' hide Text;
 import 'i18n.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -490,11 +491,57 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
+  Future<void> _confirmReceipt() async {
+    try {
+      final ok = await db.rpc('confirm_receipt',
+          params: {'p_code': widget.code, 'p_phone': widget.phone});
+      if (ok != true || !mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          content: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.elasticOut,
+            builder: (_, v, child) => Transform.scale(scale: v, child: child),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check_circle, size: 96, color: Colors.green),
+                SizedBox(height: 12),
+                Text('شكرًا لك! تم تأكيد الاستلام', textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        ),
+      );
+      await _refresh();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذّر الاتصال. تحقق من الإنترنت.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      appBar: AppBar(title: Text('طلب \u200E${widget.code}\u200E')),
+      appBar: AppBar(
+        title: Text('طلب \u200E${widget.code}\u200E'),
+        actions: [
+          IconButton(
+            tooltip: 'نسخ رقم الطلب'.tr,
+            icon: const Icon(Icons.copy),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: widget.code));
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('تم النسخ')));
+            },
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
@@ -577,6 +624,15 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         const Text('حالة الطلب', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         OrderProgressBar(status: status, isDelivery: isDelivery),
+        if (status == 'ready')
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: FilledButton.icon(
+              onPressed: _confirmReceipt,
+              icon: const Icon(Icons.check_circle),
+              label: const Text('تأكيد استلام الطلب'),
+            ),
+          ),
         const SizedBox(height: 6),
         Text(
           _fmtDate(d['created_at'] as String?),
