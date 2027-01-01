@@ -44,6 +44,7 @@ class _EventOrderScreenState extends State<EventOrderScreen> {
     final first = DateTime(now.year, now.month, now.day + 2);
     final d = await showDatePicker(
       context: context,
+      locale: const Locale('fr'),
       initialDate: _day ?? first,
       firstDate: first,
       lastDate: DateTime(now.year + 1, now.month, now.day),

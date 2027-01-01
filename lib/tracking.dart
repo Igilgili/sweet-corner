@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'invoice.dart';
 import 'main.dart';
+import 'order_progress.dart';
 import 'push.dart';
 
 // ============================================================
@@ -30,7 +31,6 @@ const Map<String, Color> _colors = {
   'cancelled': Color(0xFF757575),
 };
 
-const List<String> _steps = ['new', 'preparing', 'ready', 'delivered'];
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -341,7 +341,8 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                           Text(
                             '${dzd((_data[o.code]!['total'] as num).toInt())}\n${_fmtDate(_data[o.code]!['created_at'] as String?)}',
                           ),
-                          const SizedBox(height: 4),
+                          OrderProgressBar(
+                              status: (_data[o.code]!['status'] ?? 'new') as String, compact: true),
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton.icon(
@@ -488,55 +489,6 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       );
 
-  String _stepLabel(String step, bool isDelivery) {
-    if (step == 'ready') return isDelivery ? 'جاهز للتوصيل' : 'جاهز للاستلام';
-    if (step == 'delivered') return isDelivery ? 'تم التوصيل' : 'تم الاستلام';
-    return _labels[step] ?? step;
-  }
-
-  Widget _timeline(String status, bool isDelivery) {
-    if (status == 'cancelled') {
-      return const Row(
-        children: [
-          Icon(Icons.cancel, color: Colors.red),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'تم إلغاء هذا الطلب. للاستفسار تواصل مع المحل.',
-              style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      );
-    }
-    final current = _steps.indexOf(status);
-    return Column(
-      children: [
-        for (var i = 0; i < _steps.length; i++)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  i <= current ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: i <= current ? const Color(0xFF2E7D32) : Colors.black26,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  _stepLabel(_steps[i], isDelivery),
-                  style: TextStyle(
-                    fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
-                    color: i <= current ? kBrown : Colors.black45,
-                    fontSize: i == current ? 16 : 14,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final d = _d;
@@ -623,7 +575,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
       _card([
         const Text('حالة الطلب', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        _timeline(status, isDelivery),
+        OrderProgressBar(status: status, isDelivery: isDelivery),
         const SizedBox(height: 6),
         Text(
           _fmtDate(d['created_at'] as String?),

@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'admin_dashboard.dart';
-import 'baker_calculator.dart';
+import 'dessert_calculator.dart';
 import 'events.dart';
 import 'bell.dart';
 import 'invoice.dart';
@@ -314,7 +314,7 @@ class AdminHome extends StatelessWidget {
             title: 'حاسبة ركن الحلويات',
             subtitle: 'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const BakerCalculatorScreen()),
+              MaterialPageRoute(builder: (_) => const DessertCalculatorScreen()),
             ),
           ),
           _AdminTile(

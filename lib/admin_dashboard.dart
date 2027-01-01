@@ -6,9 +6,11 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'admin.dart';
 import 'admin_chat.dart';
-import 'baker_calculator.dart';
 import 'extras.dart';
 import 'main.dart';
+import 'pro_tools.dart';
+import 'dessert_calculator.dart';
+import 'purchases_page.dart';
 import 'push.dart';
 import 'support_chat.dart';
 
@@ -617,6 +619,36 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               ),
             ),
             _tile(
+              Icons.receipt_long,
+              'المشتريات والفواتير',
+              'تصوير الفواتير ومتابعة الأسعار',
+              () => const PurchasesPage(geminiApiKey: ''),
+            ),
+            _tile(
+              Icons.insights,
+              'مركز التحليلات',
+              'المبيعات والذروة والمقارنة الشهرية',
+              () => const AdminAnalyticsScreen(),
+            ),
+            _tile(
+              Icons.event_note,
+              'أجندة الإنتاج',
+              'المواعيد والعربون والملاحظات',
+              () => const AdminAgendaScreen(),
+            ),
+            _tile(
+              Icons.people_outline,
+              'الزبائن',
+              'السجل والأوفياء والتواصل',
+              () => const AdminCustomersScreen(),
+            ),
+            _tile(
+              Icons.inventory_outlined,
+              'المخزون',
+              'تعديل الكميات والتوفر',
+              () => const AdminStockScreen(),
+            ),
+            _tile(
               Icons.support_agent,
               'رسائل الزبائن',
               'الرد على استفسارات الزبائن',
@@ -664,7 +696,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               Icons.calculate_outlined,
               'حاسبة الحلواني',
               'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
-              () => const BakerCalculatorScreen(),
+              () => const DessertCalculatorScreen(),
             ),
             _tile(
               Icons.delivery_dining_outlined,

@@ -54,6 +54,14 @@ class _PurchasesPageState extends State<PurchasesPage> {
         child: Wrap(
           children: [
             ListTile(
+              leading: const Icon(Icons.edit_note),
+              title: const Text('إدخال فاتورة يدويًا'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showReviewDialog([_blank()]);
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.camera_alt),
               title: const Text('التقاط صورة وصل الشراء بالكاميرا'),
               onTap: () {
@@ -75,13 +83,54 @@ class _PurchasesPageState extends State<PurchasesPage> {
     );
   }
 
+  Future<void> _editPrice(Map<String, dynamic> m) async {
+    var price = '${m['current_price']}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('سعر ${m['name']}'),
+        content: TextFormField(
+          initialValue: price,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (v) => price = v,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final value = double.tryParse(price.replaceAll(',', '.'));
+    if (ok != true || value == null) return;
+    try {
+      await _supabase.from('raw_materials').update({
+        'current_price': value,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', m['id']);
+    } catch (_) {}
+    await _loadMaterials();
+  }
+
+  ScannedItem _blank() =>
+      ScannedItem(name: '', quantity: 1, unit: 'kg', unitPrice: 0, totalPrice: 0);
+
+  /// توحيد الوحدات إلى كغ / لتر / قطعة
+  void _normalize(ScannedItem item) {
+    final u = item.unit.toLowerCase();
+    if (u == 'g' || u == 'ml') {
+      item.quantity /= 1000;
+      item.unitPrice *= 1000;
+      item.unit = u == 'g' ? 'kg' : 'L';
+    }
+  }
+
   Future<void> _scanAndReview(ImageSource source) async {
-    final picked = await _picker.pickImage(source: source, imageQuality: 75);
+    final picked = await _picker.pickImage(source: source, imageQuality: 75, maxWidth: 1600);
     if (picked == null) return;
 
     setState(() => _isScanning = true);
     try {
-      final scanner = InvoiceScannerService(widget.geminiApiKey);
+      final scanner = InvoiceScannerService();
       final items = await scanner.scanReceipt(File(picked.path));
       if (!mounted) return;
       if (items.isEmpty) {
@@ -126,7 +175,11 @@ class _PurchasesPageState extends State<PurchasesPage> {
                       isDense: true,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  TextButton.icon(
+                    onPressed: () => setDialogState(() => items.add(_blank())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة مادة'),
+                  ),
                   Flexible(
                     child: ListView.builder(
                       shrinkWrap: true,
@@ -134,6 +187,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
                       itemBuilder: (_, idx) {
                         final item = items[idx];
                         return Card(
+                          key: ObjectKey(item),
                           margin: const EdgeInsets.symmetric(vertical: 4),
                           child: Padding(
                             padding: const EdgeInsets.all(8),
@@ -233,6 +287,11 @@ class _PurchasesPageState extends State<PurchasesPage> {
     double total,
   ) async {
     try {
+      items = items.where((i) => i.name.trim().isNotEmpty).toList();
+      if (items.isEmpty) return;
+      for (final item in items) {
+        _normalize(item);
+      }
       // 1. حفظ الفاتورة في سجل المشتريات
       await _supabase.from('purchase_invoices').insert({
         'supplier_name': supplierName.isEmpty ? 'مورد عام' : supplierName,
@@ -289,6 +348,12 @@ class _PurchasesPageState extends State<PurchasesPage> {
         title: const Text('المشتريات والمواد الخام'),
         actions: [
           IconButton(
+            tooltip: 'سجل الفواتير',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const _InvoiceHistory())),
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadMaterials,
           ),
@@ -303,19 +368,20 @@ class _PurchasesPageState extends State<PurchasesPage> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.document_scanner),
-        label: Text(_isScanning ? 'جاري القراءة...' : 'تصوير فاتورة'),
+        label: Text(_isScanning ? 'جاري القراءة...' : 'فاتورة جديدة'),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _materials.isEmpty
               ? const Center(
-                  child: Text('لا توجد مواد خام بعد. اضغط على "تصوير فاتورة" للبدء.'),
+                  child: Text('لا توجد مواد خام بعد. اضغط على "فاتورة جديدة" للبدء.'),
                 )
               : ListView.builder(
                   itemCount: _materials.length,
                   itemBuilder: (_, i) {
                     final m = _materials[i];
                     return ListTile(
+                      onTap: () => _editPrice(m),
                       leading: const CircleAvatar(child: Icon(Icons.inventory_2)),
                       title: Text(m['name'].toString()),
                       subtitle: Text('المتوفر: ${m['stock_qty']} ${m['unit']}'),
@@ -329,6 +395,49 @@ class _PurchasesPageState extends State<PurchasesPage> {
                     );
                   },
                 ),
+    );
+  }
+}
+
+/// سجل فواتير الشراء المحفوظة
+class _InvoiceHistory extends StatelessWidget {
+  const _InvoiceHistory();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('سجل الفواتير')),
+      body: FutureBuilder(
+        future: Supabase.instance.client
+            .from('purchase_invoices')
+            .select()
+            .order('created_at', ascending: false)
+            .limit(200),
+        builder: (context, snap) {
+          if (snap.hasError) return const Center(child: Text('تعذّر التحميل'));
+          final data = snap.data;
+          if (data == null) return const Center(child: CircularProgressIndicator());
+          if (data.isEmpty) return const Center(child: Text('لا توجد فواتير'));
+          return ListView(
+            children: [
+              for (final f in data)
+                ExpansionTile(
+                  leading: const Icon(Icons.receipt_long),
+                  title: Text('${f['supplier_name']} · ${f['total_amount']} دج'),
+                  subtitle: Text('${f['created_at']}'.split('T').first),
+                  children: [
+                    for (final i in (f['items_json'] as List))
+                      ListTile(
+                        dense: true,
+                        title: Text('${(i as Map)['name']}'),
+                        trailing: Text('${i['quantity']} ${i['unit']} × ${i['unit_price']}'),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

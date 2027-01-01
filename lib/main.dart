@@ -17,6 +17,7 @@ import 'tracking.dart';
 import 'events.dart';
 import 'bell.dart';
 import 'push.dart';
+import 'pro_tools.dart';
 import 'support_chat.dart';
 
 // ============================================================
@@ -706,7 +707,7 @@ class SweetCornerApp extends StatelessWidget {
       title: kStoreName,
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar'),
-      supportedLocales: const [Locale('ar')],
+      supportedLocales: const [Locale('ar'), Locale('fr')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
@@ -1109,6 +1110,7 @@ class _AppDrawer extends StatelessWidget {
           page(Icons.inventory_2_outlined, 'علبة مشكلة', () => const BoxMixScreen()),
           page(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
           page(Icons.forum_outlined, 'دردشة مع الإدارة', () => const SupportChatScreen()),
+          page(Icons.card_giftcard, 'بطاقة الولاء', () => const LoyaltyScreen()),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.chat, color: kWhatsApp),
@@ -2198,6 +2200,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final first = DateTime(now.year, now.month, now.day + prepDays.value);
     final d = await showDatePicker(
       context: context,
+      locale: const Locale('fr'),
       initialDate: _neededDate == null || _neededDate!.isBefore(first) ? first : _neededDate!,
       firstDate: first,
       lastDate: DateTime(now.year, now.month, now.day + 90),
