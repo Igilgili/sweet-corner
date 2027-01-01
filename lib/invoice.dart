@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -15,9 +16,15 @@ pw.Font? _regular;
 pw.Font? _bold;
 
 Future<void> _loadFonts() async {
-  _regular ??= await PdfGoogleFonts.cairoRegular();
-  _bold ??= await PdfGoogleFonts.cairoBold();
+  _regular ??= await PdfGoogleFonts.amiriRegular();
+  _bold ??= await PdfGoogleFonts.amiriBold();
 }
+
+/// يحذف الرموز التعبيرية وعلامات الاتجاه لأن الخط لا يرسمها
+String _clean(Object? v) => '${v ?? ''}'
+    .replaceAll(
+        RegExp(r'[^\u0009\u000A\u0020-\u024F\u0600-\u06FF\u0750-\u077F\u2013-\u2019]'), '')
+    .trim();
 
 String _d2(int n) => n.toString().padLeft(2, '0');
 
@@ -29,6 +36,11 @@ String _invoiceDate(String? iso) {
 
 Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
   await _loadFonts();
+  pw.MemoryImage? logo;
+  try {
+    final data = await rootBundle.load('assets/images/logo.png');
+    logo = pw.MemoryImage(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  } catch (_) {}
 
   const pink = PdfColor.fromInt(0xFFC2185B);
   const soft = PdfColor.fromInt(0xFFFCE4EC);
@@ -41,8 +53,8 @@ Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
       .map((e) => Map<String, dynamic>.from(e as Map))
       .toList();
   final isDelivery = o['delivery_method'] == 'delivery';
-  final address = '${o['address'] ?? ''}'.trim();
-  final notes = '${o['notes'] ?? ''}'.trim();
+  final address = _clean(o['address']);
+  final notes = _clean(o['notes']);
   final discount = ((o['discount_amount'] ?? 0) as num).toInt();
   final code = '${o['code']}';
 
@@ -130,6 +142,17 @@ Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
+              if (logo != null)
+                pw.Container(
+                  width: 56,
+                  height: 56,
+                  padding: const pw.EdgeInsets.all(4),
+                  decoration: const pw.BoxDecoration(
+                    color: PdfColors.white,
+                    borderRadius: pw.BorderRadius.all(pw.Radius.circular(10)),
+                  ),
+                  child: pw.Image(logo, fit: pw.BoxFit.contain),
+                ),
               pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -174,7 +197,7 @@ Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
                   label('الزبون'),
                   pw.SizedBox(height: 2),
                   pw.Text(
-                    '${o['customer_name']}',
+                    _clean(o['customer_name']),
                     style: pw.TextStyle(
                       fontSize: 13,
                       color: brown,
@@ -223,7 +246,7 @@ Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
         itemRow('المنتج', 'الكمية', 'السعر', 'المجموع', header: true),
         for (final it in items)
           itemRow(
-            '${it['name']}',
+            _clean(it['name']),
             '${it['qty']}',
             dzd((it['price'] as num).toInt()),
             dzd(((it['price'] as num) * (it['qty'] as num)).toInt()),

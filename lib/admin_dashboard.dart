@@ -716,7 +716,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
             ),
             _tile(
               Icons.calculate_outlined,
-              'حاسبة الحلواني',
+              'حاسبة لمياء',
               'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
               () => const DessertCalculatorScreen(),
             ),

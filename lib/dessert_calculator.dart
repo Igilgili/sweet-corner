@@ -245,7 +245,7 @@ class _DessertCalculatorState extends State<DessertCalculatorScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('حاسبة الحلويات'),
+        title: const Text('حاسبة لمياء'),
         actions: [
           PopupMenuButton<bool>(
             icon: const Icon(Icons.cloud_outlined),
