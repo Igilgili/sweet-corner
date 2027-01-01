@@ -11,6 +11,7 @@ import 'main.dart';
 import 'pro_tools.dart';
 import 'business.dart';
 import 'zones.dart';
+import 'presence.dart';
 import 'dessert_calculator.dart';
 import 'purchases_page.dart';
 import 'push.dart';
@@ -161,6 +162,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   int _lastNew = -1;
   int _support = 0;
   int _low = 0;
+  int _onlineNow = 0;
   Timer? _timer;
   bool _busy = false;
 
@@ -182,6 +184,9 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   Future<void> _load() async {
     if (_busy) return;
     _busy = true;
+    onlineCount().then((n) {
+      if (mounted) setState(() => _onlineNow = n);
+    }).catchError((_) {});
     lowMaterialsCount().then((n) {
       if (mounted) setState(() => _low = n);
     }).catchError((_) {});
@@ -613,6 +618,12 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
               child: Text('التواصل',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
+            ),
+            _tile(
+              Icons.wifi_tethering,
+              'المتصلون والحظر',
+              'المتصلون الآن: $_onlineNow',
+              () => const AdminPresenceScreen(),
             ),
             _tile(
               Icons.support_agent,

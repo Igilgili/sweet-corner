@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Text;
 import 'i18n.dart';
 import 'zones.dart';
+import 'presence.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
@@ -705,6 +706,7 @@ Future<void> main() async {
   await initCloud();
   cart.addListener(() => discount.refresh());
   runApp(const SweetCornerApp());
+  if (cloudReady) startPresence();
   LiveSync.start(); // تحميل البيانات من السحابة وتحديثها تلقائيًا + حفظ السلة والمفضلة
 }
 
@@ -2264,6 +2266,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!_formKey.currentState!.validate()) return;
     final neededDate = _neededDate;
     try {
+      if (await heartbeat(_phone.text.trim())) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذّر تأكيد الطلب. يرجى التواصل مع المحل.')));
+        setState(() => _sending = false);
+        return;
+      }
       final full = neededDate != null &&
           await db.rpc('day_is_full', params: {'d': isoDate(neededDate)}) == true;
       if (!mounted) return;

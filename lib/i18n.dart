@@ -62,6 +62,7 @@ const Map<String, String> _prefixes = {
 
 const Map<String, String> _fr = {
   'الحي (جيجل)': 'Quartier (Jijel)', 'حي آخر': 'Autre quartier', 'اختر الحي': 'Choisissez le quartier',
+  'تعذّر تأكيد الطلب. يرجى التواصل مع المحل.': 'Commande impossible, contactez la boutique.',
   'موقعنا': 'Notre adresse', 'تأكيد استلام الطلب': 'Confirmer la réception',
   'شكرًا لك! تم تأكيد الاستلام': 'Merci, réception confirmée !', 'نسخ رقم الطلب': 'Copier le numéro',
   'ركن الحلويات': 'Sweet Corner', 'الكل': 'Tout', 'تقليدية': 'Traditionnel', 'عصرية': 'Moderne',
