@@ -162,54 +162,68 @@ class _DessertCalculatorState extends State<DessertCalculatorScreen> {
     }
   }
 
-  Widget _row(Map<String, dynamic> s, int index) {
-    final r = (s['rows'] as List)[index] as Map;
+  Widget _table(Map<String, dynamic> s) {
+    final rows = s['rows'] as List;
     final ings = s['ings'] as List;
     final names = {for (final g in ings) '${(g as Map)['n']}': '${g['n']}'};
-    final cost = _cost(r);
-    return Card(
-      key: ValueKey('r$_version-${identityHashCode(r)}'),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
+    Widget cell(Widget child) =>
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: child);
+    TableRow line(int i) {
+      final r = rows[i] as Map;
+      final cost = _cost(r);
+      return TableRow(
+        key: ValueKey('r$_version-${identityHashCode(r)}'),
+        children: [
+          cell(_pick(r['i'] as String?, names, (v) {
+            final g = ings.firstWhere((x) => (x as Map)['n'] == v) as Map;
+            _change(() {
+              r['i'] = v;
+              r['p'] = g['p'];
+              r['pu'] = g['u'];
+            }, rebuildFields: true);
+          })),
+          cell(_field('', r['p'], (v) => _change(() => r['p'] = v))),
+          cell(_pick(r['pu'] as String?, _units, (v) => _change(() => r['pu'] = v))),
+          cell(_field('', r['q'], (v) => _change(() => r['q'] = v))),
+          cell(_pick(r['qu'] as String?, _qtyUnits, (v) => _change(() => r['qu'] = v))),
+          cell(Text(cost == null ? '؟' : cost.toStringAsFixed(1),
+              style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary))),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.red, size: 18),
+            onPressed: () => _change(() => rows.removeAt(i)),
+          ),
+        ],
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: 620,
+        child: Table(
+          border: TableBorder.all(color: kPrimarySoft),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          columnWidths: const {
+            0: FixedColumnWidth(130),
+            1: FixedColumnWidth(90),
+            2: FixedColumnWidth(80),
+            3: FixedColumnWidth(90),
+            4: FixedColumnWidth(80),
+            5: FixedColumnWidth(90),
+            6: FixedColumnWidth(60),
+          },
           children: [
-            Row(
+            TableRow(
+              decoration: const BoxDecoration(color: kPrimarySoft),
               children: [
-                Expanded(
-                  child: _pick(r['i'] as String?, names, (v) {
-                    final g = ings.firstWhere((x) => (x as Map)['n'] == v) as Map;
-                    _change(() {
-                      r['i'] = v;
-                      r['p'] = g['p'];
-                      r['pu'] = g['u'];
-                    }, rebuildFields: true);
-                  }),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.red),
-                  onPressed: () => _change(() => (s['rows'] as List).removeAt(index)),
-                ),
+                for (final h in const ['المكوّن', 'السعر', 'لكل', 'الكمية', 'الوحدة', 'التكلفة', ''])
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(h, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
               ],
             ),
-            Row(
-              children: [
-                Expanded(child: _field('سعر السوق', r['p'], (v) => _change(() => r['p'] = v))),
-                const SizedBox(width: 6),
-                _pick(r['pu'] as String?, _units, (v) => _change(() => r['pu'] = v)),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(child: _field('الكمية', r['q'], (v) => _change(() => r['q'] = v))),
-                const SizedBox(width: 6),
-                _pick(r['qu'] as String?, _qtyUnits, (v) => _change(() => r['qu'] = v)),
-              ],
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Text(cost == null ? 'وحدات غير متوافقة' : _money(cost),
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: kPrimary)),
-            ),
+            for (var i = 0; i < rows.length; i++) line(i),
           ],
         ),
       ),
@@ -295,7 +309,7 @@ class _DessertCalculatorState extends State<DessertCalculatorScreen> {
               ),
             ],
           ),
-          for (var i = 0; i < rows.length; i++) _row(s, i),
+          _table(s),
           OutlinedButton.icon(
             icon: const Icon(Icons.add),
             label: const Text('إضافة مكوّن'),

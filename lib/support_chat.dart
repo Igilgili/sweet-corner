@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 import 'push.dart';
+import 'voice.dart';
 
 // دردشة الزبون مع الإدارة
 
@@ -130,6 +131,7 @@ class _SupportChatState extends State<SupportChatScreen> {
   Timer? _timer;
   bool _busy = false;
   bool _first = true;
+  bool _online = false;
 
   bool get _admin => widget.adminThread != null;
 
@@ -175,7 +177,14 @@ class _SupportChatState extends State<SupportChatScreen> {
     await p.setString('support_name', value);
   }
 
+  Future<void> _status() async {
+    await chatPresence(thread: _admin ? null : _thread, name: _admin ? null : _name);
+    final on = _admin ? await threadOnline(_thread!) : (await adminsOnline()).isNotEmpty;
+    if (mounted) setState(() => _online = on);
+  }
+
   Future<void> _load() async {
+    _status();
     try {
       final r = _admin
           ? await db.from('support_messages').select().eq('thread', _thread!).order('id', ascending: false).limit(200)
@@ -274,6 +283,18 @@ class _SupportChatState extends State<SupportChatScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _sendVoice(Uint8List bytes, String name) async {
+    try {
+      final bucket = db.storage.from('support_media');
+      final path = '${_uuid()}.m4a';
+      await bucket.uploadBinary(path, bytes,
+          fileOptions: const FileOptions(contentType: 'audio/mp4'));
+      await _send(url: bucket.getPublicUrl(path), file: name);
+    } catch (_) {
+      _error('تعذّر إرسال المرفق');
+    }
+  }
+
   void _viewImage(String url) => showDialog<void>(
         context: context,
         builder: (ctx) => Dialog(
@@ -309,7 +330,9 @@ class _SupportChatState extends State<SupportChatScreen> {
           children: [
             if (url != null && m['is_image'] == true)
               GestureDetector(onTap: () => _viewImage(url), child: Image.network(url, width: 220)),
-            if (url != null && m['is_image'] != true)
+            if (url != null && isAudioName(m['file_name'] as String?))
+              AudioBubble(url: url),
+            if (url != null && m['is_image'] != true && !isAudioName(m['file_name'] as String?))
               TextButton.icon(
                 onPressed: () => _open(url),
                 icon: const Icon(Icons.insert_drive_file_outlined),
@@ -338,7 +361,16 @@ class _SupportChatState extends State<SupportChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            onlineDot(_online),
+            const SizedBox(width: 6),
+            Flexible(child: Text(widget.title, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+      ),
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
@@ -382,6 +414,7 @@ class _SupportChatState extends State<SupportChatScreen> {
                     PopupMenuItem(value: 'file', child: Text('ملف')),
                   ],
                 ),
+                VoiceButton(onRecorded: _sendVoice),
                 Expanded(
                   child: TextField(
                     controller: _text,

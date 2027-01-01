@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
+import 'voice.dart';
 
 const String kAdminChatBucket = 'admin_chat_media';
 const int _kMaxUploadBytes = 25 * 1024 * 1024;
@@ -181,7 +182,14 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
         .order('created_at', ascending: true);
   }
 
+  Future<void> _refreshOnline() async {
+    await chatPresence(name: _myName);
+    final names = await adminsOnline();
+    if (mounted) setState(() => _onlineNames = names);
+  }
+
   Future<void> _loadSavedName() async {
+    Future<void>.delayed(const Duration(milliseconds: 500), _refreshOnline);
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_kSenderNameKey)?.trim();
@@ -280,6 +288,16 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
       _showErr('تعذّر إرسال الصورة.');
     }
   }
+
+  List<String> _onlineNames = [];
+
+  Future<void> _sendVoice(Uint8List bytes, String name) => _uploadAndInsert(
+        bytes: bytes,
+        storagePath: 'files/$name',
+        fileName: name,
+        msgType: 'file',
+        contentType: 'audio/mp4',
+      );
 
   Future<void> _pickAndSendFile() async {
     try {
@@ -516,7 +534,14 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('دردشة المدراء'),
+        title: StreamBuilder<List<String>>(
+          stream: Stream.periodic(const Duration(seconds: 15)).asyncMap((_) async {
+            await chatPresence(name: _myName);
+            return _onlineNames = await adminsOnline();
+          }),
+          builder: (context, snap) => Text('دردشة المدراء (${_onlineNames.length} متصل)',
+              style: const TextStyle(fontSize: 16)),
+        ),
         actions: [
           TextButton.icon(
             onPressed: _changeName,
@@ -630,6 +655,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  onlineDot(_onlineNames.contains(sender)),
+                                  const SizedBox(width: 4),
                                   Text(
                                     sender,
                                     style: TextStyle(
@@ -675,6 +702,8 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                     ),
                                   ),
                                 )
+                              else if (isAudioName(fileName) && mediaUrl.isNotEmpty)
+                                AudioBubble(url: mediaUrl)
                               else if (msgType == 'file' &&
                                   mediaUrl.isNotEmpty)
                                 InkWell(
@@ -732,6 +761,7 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                     onPressed: _uploading ? null : _showAttachSheet,
                     icon: const Icon(Icons.attach_file, color: kBrown),
                   ),
+                  VoiceButton(onRecorded: _sendVoice),
                   Expanded(
                     child: TextField(
                       controller: _msgCtrl,
