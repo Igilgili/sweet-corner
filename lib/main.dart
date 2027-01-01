@@ -5,6 +5,7 @@ import 'i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,7 +26,8 @@ import 'support_chat.dart';
 //  الإعدادات: عدّل هذه القيم فقط
 // ============================================================
 const String kStoreName = 'ركن الحلويات';
-String currentAppVersion = '1.2.1';
+/// يُقرأ تلقائيًا من التطبيق المثبت (pubspec.yaml)
+String currentAppVersion = '0.0.0';
 
 /// رقم واتساب المحل بالصيغة الدولية، بدون + وبدون مسافات.
 /// مثال لرقم جزائري: 213550123456
@@ -692,6 +694,11 @@ String buildOrderMessage({
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadLang();
+  try {
+    currentAppVersion = (await PackageInfo.fromPlatform()).version;
+  } catch (_) {
+    currentAppVersion = '999.0.0'; // تعذّرت القراءة: لا ننبّه
+  }
   await initCloud();
   cart.addListener(() => discount.refresh());
   runApp(const SweetCornerApp());
