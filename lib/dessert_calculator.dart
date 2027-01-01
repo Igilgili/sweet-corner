@@ -140,6 +140,28 @@ class _DessertCalculatorState extends State<DessertCalculatorScreen> {
     }
   }
 
+  /// رفع الحاسبة إلى السحابة أو تنزيلها منها
+  Future<void> _cloud(bool upload) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (upload) {
+        await db.from('calc_state').upsert(
+            {'id': 1, 'data': _s, 'updated_at': DateTime.now().toUtc().toIso8601String()});
+      } else {
+        final r = await db.from('calc_state').select().eq('id', 1).maybeSingle();
+        if (r == null) {
+          messenger.showSnackBar(const SnackBar(content: Text('لا توجد نسخة محفوظة')));
+          return;
+        }
+        if (!mounted) return;
+        _change(() => _s = Map<String, dynamic>.from(r['data'] as Map), rebuildFields: true);
+      }
+      messenger.showSnackBar(const SnackBar(content: Text('تمت المزامنة')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('تعذّرت المزامنة')));
+    }
+  }
+
   Widget _row(Map<String, dynamic> s, int index) {
     final r = (s['rows'] as List)[index] as Map;
     final ings = s['ings'] as List;
@@ -225,6 +247,14 @@ class _DessertCalculatorState extends State<DessertCalculatorScreen> {
       appBar: AppBar(
         title: const Text('حاسبة الحلويات'),
         actions: [
+          PopupMenuButton<bool>(
+            icon: const Icon(Icons.cloud_outlined),
+            onSelected: _cloud,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: true, child: Text('حفظ للمدراء')),
+              PopupMenuItem(value: false, child: Text('جلب المحفوظ')),
+            ],
+          ),
           IconButton(tooltip: 'أسعار الفواتير', icon: const Icon(Icons.sync), onPressed: _sync),
           IconButton(
             tooltip: 'الإدارة',

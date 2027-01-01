@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'i18n.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -248,13 +249,13 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             TextField(
               controller: codeCtrl,
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'رقم الطلب (مثل SC-123456)'),
+              decoration: InputDecoration(labelText: 'رقم الطلب (مثل SC-123456)'.tr),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: phoneCtrl,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'رقم الهاتف المستعمل في الطلب'),
+              decoration: InputDecoration(labelText: 'رقم الهاتف المستعمل في الطلب'.tr),
             ),
           ],
         ),

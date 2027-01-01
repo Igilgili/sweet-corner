@@ -9,6 +9,7 @@ import 'admin_chat.dart';
 import 'extras.dart';
 import 'main.dart';
 import 'pro_tools.dart';
+import 'business.dart';
 import 'dessert_calculator.dart';
 import 'purchases_page.dart';
 import 'push.dart';
@@ -158,6 +159,7 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   bool _loading = true;
   int _lastNew = -1;
   int _support = 0;
+  int _low = 0;
   Timer? _timer;
   bool _busy = false;
 
@@ -179,6 +181,9 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
   Future<void> _load() async {
     if (_busy) return;
     _busy = true;
+    lowMaterialsCount().then((n) {
+      if (mounted) setState(() => _low = n);
+    }).catchError((_) {});
     supportUnread().then((n) {
       if (!mounted) return;
       if (n > _support) {
@@ -573,6 +578,18 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               ],
               const SizedBox(height: 12),
             ],
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('الطلبات',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
+            ),
+            _tile(
+              Icons.receipt_long_outlined,
+              'الطلبات',
+              'تتحدث تلقائيًا مع تنبيه عند وصول طلب جديد',
+              () => const LiveOrdersScreen(),
+              badge: s?.newCount ?? 0,
+            ),
             _tile(
               Icons.soup_kitchen_outlined,
               'قائمة التحضير',
@@ -580,10 +597,132 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
               () => const _OrdersLoader(prep: true),
             ),
             _tile(
+              Icons.event_note,
+              'أجندة الإنتاج',
+              'المواعيد والعربون والملاحظات',
+              () => const AdminAgendaScreen(),
+            ),
+            _tile(
+              Icons.delivery_dining_outlined,
+              'التوصيل',
+              'رسوم حسب الولاية والبلدية · الافتراضي: ${dzd(deliveryFee.value)}',
+              () => const AdminDeliveryScreen(),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('التواصل',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
+            ),
+            _tile(
+              Icons.support_agent,
+              'رسائل الزبائن',
+              'الرد على استفسارات الزبائن',
+              () => const SupportInboxScreen(),
+              badge: _support,
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: AdminChatNotifier.unreadCount,
+              builder: (context, unread, _) => _tile(
+                Icons.forum_outlined,
+                'دردشة المدراء',
+                'رسائل وصور وملفات بين المدراء',
+                () => const AdminChatScreen(),
+                badge: unread,
+              ),
+            ),
+            _tile(
+              Icons.reviews_outlined,
+              'التقييمات والتعليقات',
+              'مراجعة آراء الزبائن وإخفاء أو حذف أي تعليق',
+              () => const AdminReviewsScreen(),
+            ),
+            _tile(
+              Icons.people_outline,
+              'الزبائن',
+              'السجل والأوفياء والتواصل',
+              () => const AdminCustomersScreen(),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('المتجر',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
+            ),
+            _tile(
+              Icons.cake_outlined,
+              'المنتجات',
+              'إضافة وتعديل وحذف وإخفاء المنتجات والصور',
+              () => const AdminProductsScreen(),
+            ),
+            _tile(
+              Icons.category_outlined,
+              'الأقسام',
+              'إضافة الأقسام وتعديلها وترتيبها وإخفاؤها',
+              () => const AdminCategoriesScreen(),
+            ),
+            _tile(
+              Icons.inventory_outlined,
+              'المخزون',
+              'تعديل الكميات والتوفر',
+              () => const AdminStockScreen(),
+            ),
+            _tile(
+              Icons.local_offer_outlined,
+              'الخصومات',
+              'أكواد الخصم والعروض والتخفيضات',
+              () => const AdminDiscountsScreen(),
+            ),
+            _tile(
+              Icons.campaign_outlined,
+              'البانرات والعروض الموسمية',
+              'ما يظهر أعلى الصفحة الرئيسية، مع جدولة البداية والنهاية',
+              () => const AdminBannersScreen(),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('المالية والإنتاج',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
+            ),
+            _tile(
+              Icons.savings_outlined,
+              'الأرباح الحقيقية',
+              'المبيعات ناقص المشتريات والمصاريف',
+              () => const ProfitScreen(),
+            ),
+            _tile(
               Icons.bar_chart,
               'تقرير المبيعات',
               'اليوم والشهر والأكثر طلبًا',
               () => const _OrdersLoader(prep: false),
+            ),
+            _tile(
+              Icons.insights,
+              'مركز التحليلات',
+              'المبيعات والذروة والمقارنة الشهرية',
+              () => const AdminAnalyticsScreen(),
+            ),
+            _tile(
+              Icons.receipt_long,
+              'المشتريات والفواتير',
+              'تصوير الفواتير ومتابعة الأسعار',
+              () => const PurchasesPage(geminiApiKey: ''),
+            ),
+            _tile(
+              Icons.science_outlined,
+              'المواد والوصفات',
+              'مخزون المواد وتكلفة كل منتج',
+              () => const MaterialsScreen(),
+              badge: _low,
+            ),
+            _tile(
+              Icons.calculate_outlined,
+              'حاسبة الحلواني',
+              'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
+              () => const DessertCalculatorScreen(),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('الإعدادات',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: kPrimary)),
             ),
             Card(
               elevation: 0,
@@ -607,102 +746,6 @@ class _AdminDashboardHomeState extends State<AdminDashboardHome> {
                   ),
                 ],
               ),
-            ),
-            ValueListenableBuilder<int>(
-              valueListenable: AdminChatNotifier.unreadCount,
-              builder: (context, unread, _) => _tile(
-                Icons.forum_outlined,
-                'دردشة المدراء',
-                'رسائل وصور وملفات بين المدراء',
-                () => const AdminChatScreen(),
-                badge: unread,
-              ),
-            ),
-            _tile(
-              Icons.receipt_long,
-              'المشتريات والفواتير',
-              'تصوير الفواتير ومتابعة الأسعار',
-              () => const PurchasesPage(geminiApiKey: ''),
-            ),
-            _tile(
-              Icons.insights,
-              'مركز التحليلات',
-              'المبيعات والذروة والمقارنة الشهرية',
-              () => const AdminAnalyticsScreen(),
-            ),
-            _tile(
-              Icons.event_note,
-              'أجندة الإنتاج',
-              'المواعيد والعربون والملاحظات',
-              () => const AdminAgendaScreen(),
-            ),
-            _tile(
-              Icons.people_outline,
-              'الزبائن',
-              'السجل والأوفياء والتواصل',
-              () => const AdminCustomersScreen(),
-            ),
-            _tile(
-              Icons.inventory_outlined,
-              'المخزون',
-              'تعديل الكميات والتوفر',
-              () => const AdminStockScreen(),
-            ),
-            _tile(
-              Icons.support_agent,
-              'رسائل الزبائن',
-              'الرد على استفسارات الزبائن',
-              () => const SupportInboxScreen(),
-              badge: _support,
-            ),
-            _tile(
-              Icons.cake_outlined,
-              'المنتجات',
-              'إضافة وتعديل وحذف وإخفاء المنتجات والصور',
-              () => const AdminProductsScreen(),
-            ),
-            _tile(
-              Icons.receipt_long_outlined,
-              'الطلبات',
-              'تتحدث تلقائيًا مع تنبيه عند وصول طلب جديد',
-              () => const LiveOrdersScreen(),
-              badge: s?.newCount ?? 0,
-            ),
-            _tile(
-              Icons.reviews_outlined,
-              'التقييمات والتعليقات',
-              'مراجعة آراء الزبائن وإخفاء أو حذف أي تعليق',
-              () => const AdminReviewsScreen(),
-            ),
-            _tile(
-              Icons.category_outlined,
-              'الأقسام',
-              'إضافة الأقسام وتعديلها وترتيبها وإخفاؤها',
-              () => const AdminCategoriesScreen(),
-            ),
-            _tile(
-              Icons.local_offer_outlined,
-              'الخصومات',
-              'أكواد الخصم والعروض والتخفيضات',
-              () => const AdminDiscountsScreen(),
-            ),
-            _tile(
-              Icons.campaign_outlined,
-              'البانرات والعروض الموسمية',
-              'ما يظهر أعلى الصفحة الرئيسية، مع جدولة البداية والنهاية',
-              () => const AdminBannersScreen(),
-            ),
-            _tile(
-              Icons.calculate_outlined,
-              'حاسبة الحلواني',
-              'حساب المقادير، التكلفة، سعر البيع والوصفات المحفوظة',
-              () => const DessertCalculatorScreen(),
-            ),
-            _tile(
-              Icons.delivery_dining_outlined,
-              'التوصيل',
-              'رسوم حسب الولاية والبلدية · الافتراضي: ${dzd(deliveryFee.value)}',
-              () => const AdminDeliveryScreen(),
             ),
           ],
         ),

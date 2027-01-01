@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'i18n.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
@@ -581,7 +582,7 @@ Future<Map<String, dynamic>?> placeOrder({
   required String notes,
   int? wilayaCode,
   int? communeId,
-  required DateTime neededDate,
+  DateTime? neededDate,
 }) async {
   if (!cloudReady) return null;
   try {
@@ -592,7 +593,7 @@ Future<Map<String, dynamic>?> placeOrder({
       'p_method': method == DeliveryMethod.delivery ? 'delivery' : 'pickup',
       'p_address': address,
       'p_notes': notes,
-      'p_needed_date': isoDate(neededDate),
+      'p_needed_date': neededDate == null ? null : isoDate(neededDate),
       'p_wilaya_code': wilayaCode,
       'p_commune_id': communeId,
       'p_items': cart.lines.map((l) => {'id': l.product.id, 'qty': l.qty}).toList(),
@@ -657,7 +658,7 @@ String buildOrderMessage({
   required DeliveryMethod method,
   required String address,
   required String notes,
-  required DateTime neededDate,
+  DateTime? neededDate,
   required int subtotal,
   required int fee,
   required int discountAmount,
@@ -677,7 +678,7 @@ String buildOrderMessage({
   if (method == DeliveryMethod.delivery) b.writeln('رسوم التوصيل: ${dzd(fee)}');
   b.writeln('الإجمالي: ${dzd(total)}');
   b.writeln('طريقة الاستلام: ${method == DeliveryMethod.delivery ? 'توصيل' : 'استلام من المحل'}');
-  b.writeln('تاريخ الاستلام: ${isoDate(neededDate)}');
+  if (neededDate != null) b.writeln('تاريخ الاستلام: ${isoDate(neededDate)}');
   b.writeln('الاسم: $name');
   b.writeln('الهاتف: $phone');
   if (method == DeliveryMethod.delivery) b.writeln('العنوان: $address');
@@ -690,6 +691,7 @@ String buildOrderMessage({
 // ============================================================
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await loadLang();
   await initCloud();
   cart.addListener(() => discount.refresh());
   runApp(const SweetCornerApp());
@@ -706,7 +708,7 @@ class SweetCornerApp extends StatelessWidget {
       navigatorKey: pushNavigatorKey,
       title: kStoreName,
       debugShowCheckedModeBanner: false,
-      locale: const Locale('ar'),
+      locale: Locale(appLang.value),
       supportedLocales: const [Locale('ar'), Locale('fr')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -795,7 +797,7 @@ class _MainShellState extends State<MainShell> {
         actions: [
           const BellButton(),
           IconButton(
-            tooltip: 'طلبية مناسبة',
+            tooltip: 'طلبية مناسبة'.tr,
             icon: const Icon(Icons.celebration_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const EventOrderScreen()),
@@ -827,15 +829,15 @@ class _MainShellState extends State<MainShell> {
           selectedIndex: tabIndex.value,
           onDestinationSelected: (i) => tabIndex.value = i,
           destinations: [
-            const NavigationDestination(
+            NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home, color: kPrimary),
-              label: 'الرئيسية',
+              label: 'الرئيسية'.tr,
             ),
-            const NavigationDestination(
+            NavigationDestination(
               icon: Icon(Icons.cake_outlined),
               selectedIcon: Icon(Icons.cake, color: kPrimary),
-              label: 'المنتجات',
+              label: 'المنتجات'.tr,
             ),
             NavigationDestination(
               icon: Badge(
@@ -848,12 +850,12 @@ class _MainShellState extends State<MainShell> {
                 label: Text('${cart.count}'),
                 child: const Icon(Icons.shopping_cart, color: kPrimary),
               ),
-              label: 'السلة',
+              label: 'السلة'.tr,
             ),
-            const NavigationDestination(
+            NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long, color: kPrimary),
-              label: 'طلباتي',
+              label: 'طلباتي'.tr,
             ),
           ],
         ),
@@ -1111,6 +1113,11 @@ class _AppDrawer extends StatelessWidget {
           page(Icons.auto_awesome, 'المساعد الذكي', () => const SweetAssistantScreen()),
           page(Icons.forum_outlined, 'دردشة مع الإدارة', () => const SupportChatScreen()),
           page(Icons.card_giftcard, 'بطاقة الولاء', () => const LoyaltyScreen()),
+          ListTile(
+            leading: const Icon(Icons.language, color: kPrimary),
+            title: Text(appLang.value == 'ar' ? 'Français' : 'العربية'),
+            onTap: toggleLang,
+          ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.chat, color: kWhatsApp),
@@ -1597,7 +1604,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             controller: _search,
             onChanged: (v) => setState(() => _query = v.trim()),
             decoration: InputDecoration(
-              hintText: 'ابحث عن حلوى...',
+              hintText: 'ابحث عن حلوى...'.tr,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _query.isEmpty
                   ? null
@@ -1730,7 +1737,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       SnackBar(
         content: Text('تمت إضافة $_qty × ${widget.product.name} إلى السلة'),
         action: SnackBarAction(
-          label: 'عرض السلة',
+          label: 'عرض السلة'.tr,
           onPressed: () {
             nav.popUntil((route) => route.isFirst);
             tabIndex.value = 2;
@@ -1748,7 +1755,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         title: Text(p.name),
         actions: [
           IconButton(
-            tooltip: 'مشاركة',
+            tooltip: 'مشاركة'.tr,
             icon: const Icon(Icons.share_outlined),
             onPressed: () => showProductShare(context, p),
           ),
@@ -2050,7 +2057,7 @@ class _CartLineTile extends StatelessWidget {
               children: [
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'حذف',
+                  tooltip: 'حذف'.tr,
                   onPressed: () {
                     final qty = cart.lines.firstWhere((l) => l.product.id == p.id).qty;
                     final messenger = ScaffoldMessenger.of(context);
@@ -2059,7 +2066,7 @@ class _CartLineTile extends StatelessWidget {
                     messenger.showSnackBar(
                       SnackBar(
                         content: Text('حُذف ${p.name}'),
-                        action: SnackBarAction(label: 'تراجع', onPressed: () => cart.add(p, qty)),
+                        action: SnackBarAction(label: 'تراجع'.tr, onPressed: () => cart.add(p, qty)),
                       ),
                     );
                   },
@@ -2235,18 +2242,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     if (!_formKey.currentState!.validate()) return;
-    if (_neededDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('اختر تاريخ الاستلام')),
-      );
-      return;
-    }
-    final neededDate = _neededDate!;
+    final neededDate = _neededDate;
     try {
-      final full = await db.rpc('day_is_full',
-          params: {'d': neededDate.toIso8601String().substring(0, 10)});
+      final full = neededDate != null &&
+          await db.rpc('day_is_full', params: {'d': isoDate(neededDate)}) == true;
       if (!mounted) return;
-      if (full == true) {
+      if (full) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('هذا اليوم محجوز بالكامل، اختر تاريخًا آخر')),
         );
@@ -2257,7 +2258,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     if (!mounted) return;
     final today = DateTime.now();
-    if (neededDate.isBefore(DateTime(today.year, today.month, today.day + prepDays.value))) {
+    if (neededDate != null && neededDate.isBefore(DateTime(today.year, today.month, today.day + prepDays.value))) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('نحتاج ${prepDays.value} يوم على الأقل للتحضير، اختر تاريخًا آخر')),
       );
@@ -2358,7 +2359,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             : 'تم فتح واتساب، اضغط على إرسال لإتمام طلبك'),
         action: saved
             ? SnackBarAction(
-                label: 'تتبّع الطلب',
+                label: 'تتبّع الطلب'.tr,
                 onPressed: () => tabIndex.value = 3,
               )
             : null,
@@ -2444,7 +2445,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               textInputAction: TextInputAction.next,
               decoration: _dec('الاسم الكامل', Icons.person_outline),
               validator: (v) =>
-                  (v == null || v.trim().length < 2) ? 'أدخل اسمك' : null,
+                  (v == null || v.trim().length < 2) ? 'أدخل اسمك'.tr : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -2476,7 +2477,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     _wilaya = v;
                     _commune = null;
                   }),
-                  validator: (v) => v == null ? 'اختر الولاية' : null,
+                  validator: (v) => v == null ? 'اختر الولاية'.tr : null,
                 ),
                 const SizedBox(height: 12),
                 if (_wilaya != null && _communes.isNotEmpty) ...[
@@ -2492,7 +2493,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       const DropdownMenuItem(value: 0, child: Text('بلدية أخرى')),
                     ],
                     onChanged: (v) => setState(() => _commune = v),
-                    validator: (v) => v == null ? 'اختر البلدية' : null,
+                    validator: (v) => v == null ? 'اختر البلدية'.tr : null,
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -2502,7 +2503,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 textInputAction: TextInputAction.next,
                 decoration: _dec('عنوان التوصيل', Icons.location_on_outlined),
                 validator: (v) =>
-                    (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل' : null,
+                    (v == null || v.trim().length < 5) ? 'أدخل عنوان التوصيل'.tr : null,
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
@@ -2521,7 +2522,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               onPressed: _pickDate,
               icon: const Icon(Icons.event),
               label: Text(_neededDate == null
-                  ? 'اختر تاريخ الاستلام'
+                  ? 'تاريخ الاستلام (اختياري)'
                   : 'تاريخ الاستلام: ${isoDate(_neededDate!)}'),
             ),
             const SizedBox(height: 12),
@@ -2557,7 +2558,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       child: Row(
                         children: [
                           const Expanded(child: Text('رسوم التوصيل')),
-                          Text(_needsZone && _wilaya == null ? 'اختر الولاية' : dzd(_fee)),
+                          Text(_needsZone && _wilaya == null ? 'اختر الولاية'.tr : dzd(_fee)),
                         ],
                       ),
                     ),
@@ -2823,7 +2824,7 @@ class _DiscountBoxState extends State<_DiscountBox> {
                     controller: _controller,
                     textCapitalization: TextCapitalization.characters,
                     decoration: InputDecoration(
-                      hintText: 'كود الخصم',
+                      hintText: 'كود الخصم'.tr,
                       isDense: true,
                       filled: true,
                       fillColor: kCream,
