@@ -42,6 +42,34 @@ jobs:
             sed -i 's/android {/android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/g' android/app/build.gradle.kts
           fi
 
+      - name: High priority notifications
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|</application>|    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="sweet_high"/>\n    </application>|' $M
+          F=$(find android/app/src/main -name MainActivity.kt)
+          P=$(grep '^package ' "$F")
+          cat > "$F" <<EOF
+          $P
+
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.os.Build
+          import android.os.Bundle
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      val c = NotificationChannel("sweet_high", "Sweet Corner", NotificationManager.IMPORTANCE_HIGH)
+                      c.enableVibration(true)
+                      c.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(c)
+                  }
+              }
+          }
+          EOF
+
       - name: Install dependencies
         run: flutter pub get
 
