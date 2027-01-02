@@ -2399,6 +2399,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     discount.clear();
     nav.popUntil((route) => route.isFirst);
     tabIndex.value = 0;
+    showDialog<void>(
+      context: nav.context,
+      builder: (ctx) => AlertDialog(
+        content: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.elasticOut,
+          builder: (_, v, child) => Transform.scale(scale: v, child: child),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.celebration, size: 90, color: kPrimary),
+              const SizedBox(height: 10),
+              Text(saved ? 'تم تأكيد طلبك بنجاح' : 'أرسل الرسالة في واتساب لإتمام طلبك',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('حسنًا'))],
+      ),
+    );
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(

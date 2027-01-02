@@ -264,6 +264,28 @@ class _CustomersState extends State<AdminCustomersScreen> {
 class AdminStockScreen extends StatelessWidget {
   const AdminStockScreen({super.key});
 
+  Future<void> _setQty(
+      BuildContext context, Map<String, dynamic> p, VoidCallback reload) async {
+    var value = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('كمية ${p['name']}'),
+        content: TextField(
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            onChanged: (v) => value = v.trim()),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final q = int.tryParse(value);
+    if (ok != true || q == null || q < 0 || !context.mounted) return;
+    await _update(context, p['id'], {'stock_quantity': q, 'in_stock': q > 0}, reload);
+  }
+
   Future<void> _update(BuildContext context, Object id, Map<String, dynamic> v,
       VoidCallback reload) async {
     try {
@@ -285,6 +307,7 @@ class AdminStockScreen extends StatelessWidget {
           Card(
             child: ListTile(
               title: Text('${p['name']}'),
+              onTap: () => _setQty(context, p, reload),
               subtitle: Row(
                 children: [
                   if (p['stock_quantity'] != null) ...[
@@ -305,7 +328,10 @@ class AdminStockScreen extends StatelessWidget {
                           {'stock_quantity': _num(p['stock_quantity']) + 1}, reload),
                     ),
                   ] else
-                    const Text('بدون عدّ للمخزون'),
+                    TextButton(
+                      onPressed: () => _setQty(context, p, reload),
+                      child: const Text('تحديد الكمية'),
+                    ),
                 ],
               ),
               trailing: Switch(

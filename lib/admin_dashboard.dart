@@ -871,6 +871,32 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
     }
   }
 
+  Future<void> _deposit(Map<String, dynamic> r) async {
+    var value = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('تسبيق ${r['customer_name']} (دج)'),
+        content: TextField(
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            onChanged: (v) => value = v.trim()),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final amount = int.tryParse(value);
+    if (ok != true || amount == null || amount < 0 || amount > _total(r)) return;
+    try {
+      await db.from('orders').update({'deposit_paid': amount}).eq('id', r['id']);
+    } catch (_) {
+      if (mounted) _toast(context, 'تعذّرت العملية. تحقق من الاتصال.');
+    }
+    await _load(silent: true);
+  }
+
   Future<void> _cancel(Map<String, dynamic> r) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1075,6 +1101,11 @@ class _LiveOrdersScreenState extends State<LiveOrdersScreen> {
                                               onPressed: () => _call(r),
                                               icon: const Icon(Icons.call_outlined),
                                               label: const Text('اتصال'),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () => _deposit(r),
+                                              icon: const Icon(Icons.payments_outlined),
+                                              label: Text('التسبيق: ${r['deposit_paid'] ?? 0}'),
                                             ),
                                             if (_next[status] != null)
                                               TextButton.icon(

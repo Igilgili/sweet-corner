@@ -66,6 +66,8 @@ const Map<String, String> _fr = {
   'تعذّر تأكيد الطلب. يرجى التواصل مع المحل.': 'Commande impossible, contactez la boutique.',
   'التسبيق': 'Acompte', 'المبلغ المستحق': 'Reste à payer',
   '✨ حلوى اليوم': '✨ La douceur du jour',
+  'تم تأكيد طلبك بنجاح': 'Commande confirmée', 'حسنًا': 'OK',
+  'أرسل الرسالة في واتساب لإتمام طلبك': 'Envoyez le message WhatsApp pour finaliser',
   'موقعنا': 'Notre adresse', 'تأكيد استلام الطلب': 'Confirmer la réception',
   'شكرًا لك! تم تأكيد الاستلام': 'Merci, réception confirmée !', 'نسخ رقم الطلب': 'Copier le numéro',
   'ركن الحلويات': 'Sweet Corner', 'الكل': 'Tout', 'تقليدية': 'Traditionnel', 'عصرية': 'Moderne',
