@@ -982,6 +982,19 @@ class _SocialLinks extends StatelessWidget {
                   Text(name, style: const TextStyle(fontSize: 12, color: kMuted)),
                 ],
               ),
+            Column(
+              children: [
+                IconButton.filled(
+                  tooltip: 'موقعنا'.tr,
+                  style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFF2E7D32), foregroundColor: Colors.white),
+                  iconSize: 28,
+                  icon: const Icon(Icons.location_on),
+                  onPressed: () => openShopLocation(context),
+                ),
+                const Text('موقعنا', style: TextStyle(fontSize: 12, color: kMuted)),
+              ],
+            ),
           ],
         ),
       ],
@@ -1136,6 +1149,12 @@ class _AppDrawer extends StatelessWidget {
             leading: const Icon(Icons.language, color: kPrimary),
             title: Text(appLang.value == 'ar' ? 'Français' : 'العربية'),
             onTap: toggleLang,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('الإصدار $currentAppVersion',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: kMuted)),
           ),
           const Divider(),
           ListTile(
@@ -1426,6 +1445,7 @@ class HomeScreen extends StatelessWidget {
         ),
         // البانر (من لوحة الإدارة، أو الافتراضي)
         const _HeroBanners(),
+        const _SweetOfDay(),
         const SizedBox(height: 22),
 
         // الأقسام
@@ -3254,4 +3274,35 @@ void showProductShare(BuildContext context, Product p) {
       ),
     ),
   );
+}
+
+/// منتج مختلف كل يوم من المتوفر
+class _SweetOfDay extends StatelessWidget {
+  const _SweetOfDay();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<Product>>(
+      valueListenable: productsNotifier,
+      builder: (context, all, _) {
+        final list = all.where((p) => p.inStock).toList();
+        if (list.isEmpty) return const SizedBox.shrink();
+        final now = DateTime.now();
+        final p = list[(now.difference(DateTime(now.year)).inDays) % list.length];
+        return Card(
+          margin: const EdgeInsets.only(top: 16),
+          color: kPrimarySoft,
+          child: ListTile(
+            leading: Text(p.emoji, style: const TextStyle(fontSize: 34)),
+            title: const Text('✨ حلوى اليوم',
+                style: TextStyle(fontWeight: FontWeight.bold, color: kPrimary)),
+            subtitle: Text('${p.name} · ${dzd(p.price)}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p))),
+          ),
+        );
+      },
+    );
+  }
 }
