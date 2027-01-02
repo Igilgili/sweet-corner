@@ -8,6 +8,17 @@ import 'main.dart';
 
 const int kLoyaltyGoal = 10;
 
+/// وسام الزبون حسب عدد طلباته المسلّمة
+String customerBadge(int delivered) => delivered >= 20
+    ? '💎 زبون ماسي'
+    : delivered >= 10
+        ? '🥇 زبون ذهبي'
+        : delivered >= 5
+            ? '🥈 زبون فضي'
+            : delivered >= 1
+                ? '🥉 زبون برونزي'
+                : '🌱 زبون جديد';
+
 int _num(Object? v) => num.tryParse('${v ?? 0}')?.toInt() ?? 0;
 
 DateTime? _date(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
@@ -216,7 +227,8 @@ class _CustomersState extends State<AdminCustomersScreen> {
                 leading: Icon(e.value.length >= 5 ? Icons.workspace_premium : Icons.person,
                     color: kPrimary),
                 title: Text('${e.value.first['customer_name']}'),
-                subtitle: Text('${e.value.length} طلب · ${dzd(spent(e.value))}'),
+                subtitle: Text('${customerBadge(e.value.where((r) => r['status'] == 'delivered').length)}\n'
+                    '${e.value.length} طلب · ${dzd(spent(e.value))}'),
                 children: [
                   Text(e.key, textDirection: TextDirection.ltr),
                   Text('طوابع الولاء: ${e.value.where((r) => r['status'] == 'delivered').length}'),
@@ -452,6 +464,10 @@ class _LoyaltyState extends State<LoyaltyScreen> {
           FilledButton(onPressed: _busy ? null : _check, child: const Text('عرض بطاقتي')),
           if (count != null) ...[
             const SizedBox(height: 20),
+            Text(customerBadge(count),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 14),
             Wrap(
               alignment: WrapAlignment.center,
               spacing: 10,

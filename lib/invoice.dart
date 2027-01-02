@@ -277,6 +277,16 @@ Future<Uint8List> buildInvoicePdf(Map<String, dynamic> o) async {
                   bold: true,
                   size: 14,
                 ),
+                if (((o['deposit'] ?? 0) as num) > 0) ...[
+                  totalRow('التسبيق', '-${dzd((o['deposit'] as num).toInt())}', color: green),
+                  totalRow(
+                    'المبلغ المستحق',
+                    dzd(((o['total'] as num) - (o['deposit'] as num)).toInt()),
+                    color: pink,
+                    bold: true,
+                    size: 14,
+                  ),
+                ],
               ],
             ),
           ),

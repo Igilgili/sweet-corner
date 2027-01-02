@@ -451,6 +451,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         'discount_code': d['discount_code'] ?? '',
         'delivery_fee': d['delivery_fee'] ?? 0,
         'total': d['total'] ?? 0,
+        'deposit': d['deposit'] ?? 0,
         'delivery_method': d['delivery_method'] ?? 'pickup',
         'address': d['address'] ?? '',
         'notes': d['notes'] ?? '',
@@ -624,7 +625,7 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
         const Text('حالة الطلب', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         OrderProgressBar(status: status, isDelivery: isDelivery),
-        if (status == 'ready')
+        if (status == 'ready' || status == 'preparing')
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: FilledButton.icon(
@@ -703,6 +704,18 @@ class _OrderTrackScreenState extends State<OrderTrackScreen> {
             ),
           ],
         ),
+        if (((d['deposit'] ?? 0) as num) > 0) ...[
+          ListTile(
+            dense: true,
+            title: const Text('التسبيق'),
+            trailing: Text('-${dzd((d['deposit'] as num).toInt())}'),
+          ),
+          ListTile(
+            dense: true,
+            title: const Text('المبلغ المستحق', style: TextStyle(fontWeight: FontWeight.bold)),
+            trailing: Text(dzd((((d['total'] ?? 0) as num) - (d['deposit'] as num)).toInt())),
+          ),
+        ],
       ]),
     ];
   }
