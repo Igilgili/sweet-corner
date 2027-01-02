@@ -54,7 +54,9 @@ class AdminChatNotifier {
                 ? 'أرسل صورة'
                 : type == 'file'
                     ? 'أرسل ملفاً: ${row['file_name'] ?? ''}'
-                    : '${row['message'] ?? ''}';
+                    : '${row['message'] ?? ''}'.startsWith('enc:')
+                        ? 'رسالة جديدة'
+                        : '${row['message'] ?? ''}';
 
             _messengerKey?.currentState?.showSnackBar(
               SnackBar(
@@ -176,10 +178,20 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     AdminChatNotifier.markAllRead();
     _myName = widget.adminName.trim().isEmpty ? 'مدير' : widget.adminName.trim();
     _loadSavedName();
-    _stream = db
-        .from('admin_chat')
-        .stream(primaryKey: ['id'])
-        .order('created_at', ascending: true);
+    _stream = _poll();
+  }
+
+  /// قراءة الرسائل مفكوكة التشفير كل ثلاث ثوان
+  Stream<List<Map<String, dynamic>>> _poll() async* {
+    while (true) {
+      try {
+        final r = await db.rpc('admin_chat_list');
+        yield List<Map<String, dynamic>>.from(r as List);
+      } catch (e) {
+        debugPrint('admin chat: $e');
+      }
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
   }
 
   Future<void> _refreshOnline() async {

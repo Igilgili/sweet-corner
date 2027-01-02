@@ -70,8 +70,8 @@ class _SupportInboxState extends State<SupportInboxScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await db.from('support_messages').select().order('id', ascending: false).limit(500);
-      if (mounted) setState(() => _rows = List<Map<String, dynamic>>.from(r));
+      final r = await db.rpc('admin_support_fetch');
+      if (mounted) setState(() => _rows = List<Map<String, dynamic>>.from(r as List));
     } catch (_) {
       if (mounted) setState(() => _rows ??= []);
     }
@@ -187,7 +187,7 @@ class _SupportChatState extends State<SupportChatScreen> {
     _status();
     try {
       final r = _admin
-          ? await db.from('support_messages').select().eq('thread', _thread!).order('id', ascending: false).limit(200)
+          ? await db.rpc('admin_support_fetch', params: {'p_thread': _thread})
           : await db.rpc('support_fetch', params: {'p_thread': _thread});
       final list = List<Map<String, dynamic>>.from(r as List);
       final incoming = list.isNotEmpty &&
